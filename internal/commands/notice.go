@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/telegram/message"
-	"github.com/gotd/td/telegram/message/htmlparser"
+	htmlparser "github.com/gotd/td/telegram/message/html"
 	"github.com/gotd/td/tg"
 	"go.uber.org/zap"
 
