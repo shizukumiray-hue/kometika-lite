@@ -90,7 +90,7 @@ func NewVideoClientWithTimeout(profile string, log *zap.Logger, streamTimeout ti
 
 func (vc *VideoClient) Close() {
 	if vc.httpClient != nil {
-		_ = vc.httpClient.Close()
+		vc.httpClient.Close()
 	}
 }
 

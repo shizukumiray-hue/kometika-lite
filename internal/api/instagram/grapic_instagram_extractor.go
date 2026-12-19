@@ -44,7 +44,7 @@ func FetchInstagramPost(shortcode string) (*UniversalInstagramData, error) {
 		client.WithTimeout(1*time.Minute),
 		client.WithRetry(2),
 	)
-	defer func() { _ = httpClient.Close() }()
+	defer httpClient.Close()
 
 	ctx := context.Background()
 	customHeaders := map[string][]string{
@@ -173,7 +173,7 @@ func FetchInstagramStory(storyID string) (*UniversalInstagramData, error) {
 		client.WithTimeout(60*time.Second),
 		client.WithRetry(2),
 	)
-	defer func() { _ = httpClient.Close() }()
+	defer httpClient.Close()
 
 	ctx := context.Background()
 	customHeaders := map[string][]string{

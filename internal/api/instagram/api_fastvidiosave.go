@@ -136,7 +136,7 @@ func FetchFastVidioSave(rawURL string) (*UniversalInstagramData, error) {
 
 	// buat client httpcloak
 	c := client.NewClient("chrome-143")
-	defer func() { _ = c.Close() }()
+	defer c.Close()
 
 	// ambil data allinone
 	dataAll, err := fetchAllinone(context.Background(), c, encrypted)
