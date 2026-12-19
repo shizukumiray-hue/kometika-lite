@@ -23,7 +23,7 @@ import (
 // Versi ini: ringkas, ada tombol, dan pemisahan jelas antara chat pribadi dan
 // grup. Detail lengkap dipindah ke tombol "Panduan" (lihat helpText).
 const startTemplate = `<b>Halo, %s!</b> 👋
-Saya <b>Kometika Lite</b> — downloader multi-platform yang jalan langsung di MTProto, tanpa server perantara.
+Saya <b>Kometika</b> — downloader multi-platform yang jalan langsung di MTProto, Cepat dan Privat.
 
 <b>📥 Yang bisa saya ambil</b>
 • TikTok — video, slide foto, audio
