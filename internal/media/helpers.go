@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/gotd/td/tg"
@@ -19,7 +20,7 @@ func (m *MediaSender) SendSmartMedia(
 	peer tg.InputPeerClass,
 	targetURL string,
 	thumbnailURL string,
-	caption string,
+	caption Caption,
 	replyMarkup tg.ReplyMarkupClass,
 	replyTo *tg.InputReplyToMessage,
 ) (tg.UpdatesClass, error) {
@@ -122,7 +123,7 @@ func (m *MediaSender) SendDynamicStream(
 	reader io.Reader,
 	info api.ContentTypeInfo,
 	filename string,
-	caption string,
+	caption Caption,
 	replyMarkup tg.ReplyMarkupClass,
 	replyTo *tg.InputReplyToMessage,
 	thumbFile tg.InputFileClass,
@@ -175,9 +176,12 @@ func (m *MediaSender) SendDynamicStream(
 			fReq := &tg.MessagesSendMediaRequest{
 				Peer:        peer,
 				Media:       docMedia,
-				Message:     caption,
+				Message:     caption.Text,
 				RandomID:    fRnd,
 				ReplyMarkup: replyMarkup,
+			}
+			if len(caption.Entities) > 0 {
+				fReq.SetEntities(caption.Entities)
 			}
 			if replyTo != nil {
 				fReq.SetReplyTo(replyTo)
@@ -217,11 +221,13 @@ func (m *MediaSender) SendDynamicStream(
 
 		switch info.Category {
 		case api.ContentVideo:
-			videoAttr := &tg.DocumentAttributeVideo{}
-			if info.MimeType == "video/mp4" {
-				videoAttr.SupportsStreaming = true
+			// Durasi/W/H asli tidak tersedia karena media dikirim sebagai
+			// stream tanpa file lokal (tanpa ffprobe). Biarkan 0: Telegram
+			// memakai nilai ini, sedangkan durasi palsu (48 jam) membuat
+			// video tampil salah di UI.
+			videoAttr := &tg.DocumentAttributeVideo{
+				SupportsStreaming: strings.HasPrefix(info.MimeType, "video/"),
 			}
-			videoAttr.Duration = (48 * time.Hour).Seconds()
 			attrs = append(attrs, videoAttr)
 
 		case api.ContentAudio:
@@ -244,9 +250,12 @@ func (m *MediaSender) SendDynamicStream(
 	req := &tg.MessagesSendMediaRequest{
 		Peer:        peer,
 		Media:       media,
-		Message:     caption,
+		Message:     caption.Text,
 		RandomID:    randID,
 		ReplyMarkup: replyMarkup,
+	}
+	if len(caption.Entities) > 0 {
+		req.SetEntities(caption.Entities)
 	}
 
 	if replyTo != nil {

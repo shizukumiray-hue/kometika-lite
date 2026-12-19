@@ -65,12 +65,25 @@ var platforms = []PlatformDomain{
 	},
 }
 
-func checkDomainMatch(url, domain string) bool {
-	lower := strings.ToLower(url)
-	return strings.Contains(lower, "://"+domain) ||
-		strings.Contains(lower, "."+domain) ||
-		strings.Contains(lower, "/"+domain) ||
-		strings.HasPrefix(lower, domain)
+// checkDomainMatch mencocokkan hostname URL dengan domain platform.
+//
+// Versi lama memakai strings.Contains sehingga:
+//   - "https://evil.com/?u=terabox.com" dianggap link Terabox (false positive),
+//   - "https://not-tiktok.com" dianggap TikTok,
+//   - "https://tiktok.com.evil.net" juga dianggap TikTok.
+//
+// Versi ini mem-parse URL, mengambil hostname, lalu mencocokkan persis atau
+// sebagai subdomain ("vt.tiktok.com" cocok dengan "tiktok.com").
+func checkDomainMatch(rawURL, domain string) bool {
+	host := hostOf(rawURL)
+	if host == "" {
+		return false
+	}
+	d := strings.ToLower(strings.TrimPrefix(domain, "."))
+	if d == "" {
+		return false
+	}
+	return host == d || strings.HasSuffix(host, "."+d)
 }
 
 func IsSupportedURL(url string) bool {

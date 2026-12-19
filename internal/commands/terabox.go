@@ -417,21 +417,21 @@ func fetchAndShowTerabox(ctx context.Context, client *tg.Client, peer tg.InputPe
 }
 
 func buildTeraboxFileMarkup(files []terabox.TeraboxUniversalData, reqID string, page int, isOwner bool) *tg.ReplyInlineMarkup {
-	var rows []tg.KeyboardButtonRow
+	var rows []tg.KeyboardInlineButtonRow
 	start := page * 12
 	end := min(start+12, len(files))
 
 	for i := start; i < end; i++ {
 		btnText := fmt.Sprintf("📁 %s", formatFileNameButton(files[i].FileName))
 		cbData := fmt.Sprintf("tb_dl_%s_%d", reqID, i)
-		rows = append(rows, tg.KeyboardButtonRow{
-			Buttons: []tg.KeyboardButtonClass{
+		rows = append(rows, tg.KeyboardInlineButtonRow{
+			Buttons: []tg.KeyboardInlineButton{
 				markup.Callback(btnText, []byte(cbData), markup.StyleBgSuccess()),
 			},
 		})
 	}
 
-	var navButtons []tg.KeyboardButtonClass
+	var navButtons []tg.KeyboardInlineButton
 	if page > 0 {
 		navButtons = append(navButtons, markup.Callback("⬅️ Prev", fmt.Appendf(nil, "tb_page_%s_%d", reqID, page-1), markup.StyleBgSuccess()))
 	}
@@ -439,11 +439,11 @@ func buildTeraboxFileMarkup(files []terabox.TeraboxUniversalData, reqID string, 
 	if end < len(files) {
 		navButtons = append(navButtons, markup.Callback("Next ➡️", fmt.Appendf(nil, "tb_page_%s_%d", reqID, page+1), markup.StyleBgSuccess()))
 	}
-	rows = append(rows, tg.KeyboardButtonRow{Buttons: navButtons})
+	rows = append(rows, tg.KeyboardInlineButtonRow{Buttons: navButtons})
 
 	if isOwner {
-		rows = append(rows, tg.KeyboardButtonRow{
-			Buttons: []tg.KeyboardButtonClass{
+		rows = append(rows, tg.KeyboardInlineButtonRow{
+			Buttons: []tg.KeyboardInlineButton{
 				markup.Callback("📦 UNDUH SEMUA (ZIP)", []byte(fmt.Sprintf("tb_zipdl_%s", reqID)), markup.StyleBgPrimary()),
 			},
 		})
@@ -508,13 +508,13 @@ func sendNewTeraboxMenu(ctx context.Context, client *tg.Client, peer tg.InputPee
 }
 
 func buildActionMarkup(reqID string, index int, hasStream bool) *tg.ReplyInlineMarkup {
-	var buttons []tg.KeyboardButtonClass
+	var buttons []tg.KeyboardInlineButton
 	if hasStream {
 		buttons = append(buttons, markup.Callback("▶️ Stream", fmt.Appendf(nil, "tb_stream_%s_%d", reqID, index), markup.StyleBgSuccess()))
 	}
 	buttons = append(buttons, markup.Callback("⬇️ Download", fmt.Appendf(nil, "tb_down_%s_%d", reqID, index), markup.StyleBgSuccess()))
 	buttons = append(buttons, markup.Callback("🔙 Kembali", fmt.Appendf(nil, "tb_back_%s", reqID), markup.StyleBgDanger()))
-	return &tg.ReplyInlineMarkup{Rows: []tg.KeyboardButtonRow{{Buttons: buttons}}}
+	return &tg.ReplyInlineMarkup{Rows: []tg.KeyboardInlineButtonRow{{Buttons: buttons}}}
 }
 
 // --- Callback handler ---
@@ -708,7 +708,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 			shortURL = fileTarget.StreamURL
 		}
 		htmlMsg := fmt.Sprintf("🎬 %s\n\n@Kometika_bot", fileTarget.FileName)
-		streamMarkup := markup.InlineKeyboard(markup.Row(markup.URL("▶️ Buka Stream", shortURL, markup.StyleBgSuccess())))
+		streamMarkup := markup.InlineKeyboard(markup.InlineButtonRow(markup.URL("▶️ Buka Stream", shortURL, markup.StyleBgSuccess())))
 		reqSend := &tg.MessagesSendMessageRequest{
 			Peer:        peer,
 			Message:     htmlMsg,
@@ -770,7 +770,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 			shortURL = fileTarget.StreamURL
 		}
 		htmlMsg := fmt.Sprintf("📄 %s\n\n⚖️ Ukuran: %s\n\n@Kometika_bot", fileTarget.FileName, fileTarget.FileSize)
-		downMarkup := markup.InlineKeyboard(markup.Row(markup.URL("⬇️ Unduh File", shortURL, markup.StyleBgSuccess())))
+		downMarkup := markup.InlineKeyboard(markup.InlineButtonRow(markup.URL("⬇️ Unduh File", shortURL, markup.StyleBgSuccess())))
 		reqSend := &tg.MessagesSendMessageRequest{
 			Peer:        peer,
 			Message:     htmlMsg,
@@ -870,7 +870,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 	}
 
 	_, err = mediaSender.SendDynamicStream(
-		ctx, peer, fullStream, info, fileTarget.FileName, captionPlain, nil, nil, thumbFile,
+		ctx, peer, fullStream, info, fileTarget.FileName, media.PlainCaption(captionPlain), nil, nil, thumbFile,
 	)
 	if err != nil {
 		logger.Error("Gagal mengirim file ke Telegram", zap.Error(err), zap.String("filename", fileTarget.FileName))

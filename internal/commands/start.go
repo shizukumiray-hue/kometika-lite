@@ -3,13 +3,62 @@ package commands
 import (
 	"context"
 	"fmt"
+	stdhtml "html"
+	"os"
 	"strings"
 
 	"github.com/gotd/td/telegram/message"
-	"github.com/gotd/td/telegram/message/html"
+	gothml "github.com/gotd/td/telegram/message/html"
+	"github.com/gotd/td/telegram/message/markup"
 	"github.com/gotd/td/tg"
 	"go.uber.org/zap"
 )
+
+// startTemplate adalah tampilan /start.
+//
+// Versi lama terlalu panjang (menyebut prefix, contoh, dan semua platform
+// sekaligus) sehingga di layar HP user harus scroll, dan teks HTML-nya tidak
+// pernah di-escape nama user (nama berisi "<" bisa merusak parse entity).
+//
+// Versi ini: ringkas, ada tombol, dan pemisahan jelas antara chat pribadi dan
+// grup. Detail lengkap dipindah ke tombol "Panduan" (lihat helpText).
+const startTemplate = `<b>Halo, %s!</b> 👋
+Saya <b>Kometika Lite</b> — downloader multi-platform yang jalan langsung di MTProto, tanpa server perantara.
+
+<b>📥 Yang bisa saya ambil</b>
+• TikTok — video, slide foto, audio
+• Instagram — reel, post, carousel, story
+• Facebook — video &amp; reel (SD/HD)
+• Twitter / X — video &amp; foto
+• TeraBox &amp; MediaFire — file langsung
+
+<b>💬 Guest Mode</b>
+Mention saya <code>@username_bot</code> di grup, reply ke pesan yang berisi link, saya akan unduh dan kirim hasilnya.
+
+<b>📌 Cara pakai</b>
+• <b>Chat pribadi:</b> kirim link saja, tanpa perintah
+• <b>Grup / forum:</b> <code>.dl &lt;link&gt;</code> atau mention saya
+• Bisa beberapa link sekaligus, maksimal 3 per pesan
+
+<b>💡 Contoh</b> <code>.dl https://vt.tiktok.com/ZSxxxx/</code>
+
+<i>Prefix perintah:</i> <code>.</code> <code>!</code> <code>/</code>`
+
+func startMarkup() tg.ReplyMarkupClass {
+	ownerID := os.Getenv("OWNER_ID")
+	rows := []tg.KeyboardInlineButtonRow{
+		markup.InlineButtonRow(
+			markup.Callback("📖 Panduan", []byte("st_help"), markup.StyleBgPrimary()),
+		),
+	}
+	if ownerID != "" {
+		ownerURL := "tg://user?id=" + ownerID
+		rows = append(rows, markup.InlineButtonRow(
+			markup.URL("💬 Hubungi Admin", ownerURL, markup.StyleBgSuccess()),
+		))
+	}
+	return markup.InlineKeyboard(rows...)
+}
 
 func HandleStart(ctx context.Context, tgClient *tg.Client, msg *tg.Message, entities tg.Entities, user *tg.User, logger *zap.Logger) error {
 	peer, err := GetPeerFromMessage(ctx, tgClient, msg, entities)
@@ -26,38 +75,19 @@ func HandleStart(ctx context.Context, tgClient *tg.Client, msg *tg.Message, enti
 		fullName = "Pengguna"
 	}
 
-	htmlMsg := fmt.Sprintf(
-		`Selamat datang, <b>%s</b>! 👋
-
-Saya adalah <b>Kometika Lite Bot</b> (100%% Native Go Downloader).
-
-🌐 <b>Platform yang Didukung:</b>
-• TikTok (Video, Slide Foto, Audio MP3)
-• Instagram (Reels, Post/Carousel, Story)
-• Facebook (Video HD/SD, Reels)
-• Twitter / X (Video, Foto)
-• Terabox (Direct Download)
-• MediaFire (Direct Download)
-
-📌 <b>Cara Penggunaan:</b>
-• <i>Chat Privat:</i> Cukup kirim URL secara langsung.
-• <i>Grup / Forum:</i> Gunakan perintah /dl diikuti URL.
-  Format: <code>.dl [URL]</code>
-
-⚡ <b>Prefix yang Tersedia:</b>
-<code>.</code> <code>!</code> <code>/</code>
-
-💡 <b>Contoh:</b>
-<code>.dl https://www.tiktok.com/@username/video/1234567890</code>`,
-		fullName,
-	)
+	// Nama user berasal dari Telegram dan bisa berisi karakter HTML, jadi wajib
+	// di-escape sebelum masuk ke parser HTML gotd.
+	htmlMsg := fmt.Sprintf(startTemplate, stdhtml.EscapeString(fullName))
 
 	sender := message.NewSender(tgClient)
-	_, err = sender.To(peer).Reply(msg.ID).StyledText(ctx, html.String(nil, htmlMsg))
+	_, err = sender.To(peer).Reply(msg.ID).Markup(startMarkup()).StyledText(ctx, gothml.String(nil, htmlMsg))
 	if err != nil {
-		logger.Warn("Gagal mengirim pesan HTML, fallback ke plain text", zap.Error(err))
+		logger.Warn("Gagal mengirim /start HTML, fallback ke plain text", zap.Error(err))
 		plainMsg := fmt.Sprintf(
-			"Selamat datang, %s!\n\nKometika Lite Bot siap membantu download dari TikTok, Instagram, Facebook, Twitter, Terabox, dan MediaFire.\n\nKirim URL langsung di private chat atau gunakan .dl <url> di grup.",
+			"Halo, %s!\n\nKometika Lite siap mengunduh dari TikTok, Instagram, Facebook, Twitter/X, TeraBox, dan MediaFire.\n\n"+
+				"• Chat pribadi: kirim link saja\n"+
+				"• Grup / forum: .dl <link>\n\n"+
+				"Detail perintah: /help",
 			fullName,
 		)
 		_, err = sender.To(peer).Reply(msg.ID).Text(ctx, plainMsg)

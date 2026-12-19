@@ -34,6 +34,9 @@ import (
 var (
 	logger   *zap.Logger
 	jobQueue chan func()
+
+	// buildVersion diisi saat build via -ldflags (GitHub Actions)
+	buildVersion = "dev"
 )
 
 const (
@@ -178,75 +181,50 @@ func getUserIDFromMsg(msg *tg.Message) int64 {
 	return 0
 }
 
-func handleAutoDownload(ctx context.Context, text string, tgClient *tg.Client, msg *tg.Message, entities tg.Entities) {
+// handleAutoDownload menerima satu URL platform yang sudah tervalidasi dan
+// mendispatch-nya ke handler sesuai platform, di luar loop update (worker pool).
+// Pemilihan URL dari teks pesan dilakukan di handleMessage via ExtractSupportedURLs.
+func handleAutoDownload(ctx context.Context, url string, tgClient *tg.Client, msg *tg.Message, entities tg.Entities) {
 	_ = ctx
-	switch {
-	case config.IsPlatformURL(text, "tiktok"):
+	platform := config.DetectPlatform(url)
+	// run menjalankan handler di worker pool dengan context terpisah dari
+	// siklus update, sehingga unduhan tetap jalan walau update handler selesai.
+	run := func(handler func(bgCtx context.Context) error, name string) {
 		enqueueJob(func() {
 			bgCtx := context.Background()
-			if err := commands.HandleTikTok(bgCtx, tgClient, msg, entities, text, logger); err != nil {
-				logger.Error("Auto TikTok error", zap.Error(err))
-				log.LogError(bgCtx, "HandleTikTok", err,
-					fmt.Sprintf("URL: %s", text),
+			if err := handler(bgCtx); err != nil {
+				logger.Error("Auto "+name+" error", zap.Error(err))
+				log.LogError(bgCtx, "Handle"+name, err,
+					fmt.Sprintf("URL: %s", url),
 					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
 				)
 			}
 		})
-	case config.IsPlatformURL(text, "instagram"):
-		enqueueJob(func() {
-			bgCtx := context.Background()
-			if err := commands.HandleInstagram(bgCtx, tgClient, msg, entities, text, logger); err != nil {
-				logger.Error("Auto Instagram error", zap.Error(err))
-				log.LogError(bgCtx, "HandleInstagram", err,
-					fmt.Sprintf("URL: %s", text),
-					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
-				)
-			}
-		})
-	case config.IsPlatformURL(text, "facebook"):
-		enqueueJob(func() {
-			bgCtx := context.Background()
-			if err := commands.HandleFacebook(bgCtx, tgClient, msg, entities, text, logger); err != nil {
-				logger.Error("Auto Facebook error", zap.Error(err))
-				log.LogError(bgCtx, "HandleFacebook", err,
-					fmt.Sprintf("URL: %s", text),
-					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
-				)
-			}
-		})
-	case config.IsPlatformURL(text, "twitter"):
-		enqueueJob(func() {
-			bgCtx := context.Background()
-			if err := commands.HandleTwitter(bgCtx, tgClient, msg, entities, text, logger); err != nil {
-				logger.Error("Auto Twitter error", zap.Error(err))
-				log.LogError(bgCtx, "HandleTwitter", err,
-					fmt.Sprintf("URL: %s", text),
-					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
-				)
-			}
-		})
-	case config.IsTeraboxLink(text):
-		enqueueJob(func() {
-			bgCtx := context.Background()
-			if err := commands.HandleTerabox(bgCtx, tgClient, msg, entities, text); err != nil {
-				logger.Error("Auto Terabox error", zap.Error(err))
-				log.LogError(bgCtx, "HandleTerabox", err,
-					fmt.Sprintf("URL: %s", text),
-					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
-				)
-			}
-		})
-	case config.IsPlatformURL(text, "mediafire"):
-		enqueueJob(func() {
-			bgCtx := context.Background()
-			if err := commands.HandleMediaFire(bgCtx, tgClient, msg, entities, text, logger); err != nil {
-				logger.Error("Auto MediaFire error", zap.Error(err))
-				log.LogError(bgCtx, "HandleMediaFire", err,
-					fmt.Sprintf("URL: %s", text),
-					fmt.Sprintf("UserID: %d", getUserIDFromMsg(msg)),
-				)
-			}
-		})
+	}
+
+	switch platform {
+	case "tiktok":
+		run(func(bgCtx context.Context) error {
+			return commands.HandleTikTok(bgCtx, tgClient, msg, entities, url, logger)
+		}, "TikTok")
+	case "instagram":
+		run(func(bgCtx context.Context) error {
+			return commands.HandleInstagram(bgCtx, tgClient, msg, entities, url, logger)
+		}, "Instagram")
+	case "facebook":
+		run(func(bgCtx context.Context) error {
+			return commands.HandleFacebook(bgCtx, tgClient, msg, entities, url, logger)
+		}, "Facebook")
+	case "twitter":
+		run(func(bgCtx context.Context) error {
+			return commands.HandleTwitter(bgCtx, tgClient, msg, entities, url, logger)
+		}, "Twitter")
+	case "terabox":
+		run(func(bgCtx context.Context) error { return commands.HandleTerabox(bgCtx, tgClient, msg, entities, url) }, "Terabox")
+	case "mediafire":
+		run(func(bgCtx context.Context) error {
+			return commands.HandleMediaFire(bgCtx, tgClient, msg, entities, url, logger)
+		}, "MediaFire")
 	}
 }
 
@@ -471,13 +449,25 @@ func main() {
 			}
 		}
 
-		// Inisialisasi Cache Group untuk Guest Mode
-		cachePeer, err := getCachePeerFromEnv()
+		// Validasi bot terdaftar sebagai guest bot (bot_guestchat flag)
+		selfUsers, err := client.API().UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
+		if err == nil && len(selfUsers) > 0 {
+			if selfUser, ok := selfUsers[0].(*tg.User); ok {
+				if selfUser.Bot && selfUser.BotGuestchat {
+					logger.Info("Bot terdaftar sebagai guest bot (bot_guestchat aktif)")
+				} else if selfUser.Bot && !selfUser.BotGuestchat {
+					logger.Warn("Bot TIDAK terdaftar sebagai guest bot. Aktifkan Guest Mode via @BotFather agar fitur mention @username bekerja di grup.")
+				}
+			}
+		}
+
+		// Inisialisasi Cache Group untuk Guest Mode (per chat ID untuk multi-grup)
+		chatID, cachePeer, err := getCachePeerFromEnv()
 		if err != nil {
 			logger.Warn("Cache group tidak diset, guest mode akan fallback ke Saved Messages", zap.Error(err))
 		} else {
-			commands.InitGuestMode(cachePeer)
-			logger.Info("Cache group untuk Guest Mode berhasil diinisialisasi")
+			commands.InitGuestMode(chatID, cachePeer)
+			logger.Info("Cache group untuk Guest Mode berhasil diinisialisasi", zap.Int64("chat_id", chatID))
 		}
 
 		logger.Info("Bot Kometika Lite running")
@@ -513,36 +503,36 @@ func getLogPeer(chatID int64) (tg.InputPeerClass, error) {
 	return &tg.InputPeerChannel{ChannelID: channelID, AccessHash: accessHash}, nil
 }
 
-// getCachePeerFromEnv membaca GROUP_ID/GROUP_HASH dari .env dan mengembalikan InputPeerClass untuk cache guest mode
-func getCachePeerFromEnv() (tg.InputPeerClass, error) {
+// getCachePeerFromEnv membaca GROUP_ID/GROUP_HASH dari .env dan mengembalikan chatID + InputPeerClass untuk cache guest mode
+func getCachePeerFromEnv() (int64, tg.InputPeerClass, error) {
 	cacheGroupIDStr := os.Getenv("GROUP_ID")
 	if cacheGroupIDStr == "" {
-		return nil, fmt.Errorf("GROUP_ID tidak diset di .env")
+		return 0, nil, fmt.Errorf("GROUP_ID tidak diset di .env")
 	}
 
 	chatID, err := strconv.ParseInt(cacheGroupIDStr, 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("GROUP_ID tidak valid: %w", err)
+		return 0, nil, fmt.Errorf("GROUP_ID tidak valid: %w", err)
 	}
 
 	if chatID > 0 {
-		return &tg.InputPeerChat{ChatID: chatID}, nil
+		return chatID, &tg.InputPeerChat{ChatID: chatID}, nil
 	}
 
 	accessHashStr := os.Getenv("GROUP_HASH")
 	if accessHashStr == "" {
-		return nil, fmt.Errorf("GROUP_HASH tidak diset di .env untuk Channel/Supergroup")
+		return 0, nil, fmt.Errorf("GROUP_HASH tidak diset di .env untuk Channel/Supergroup")
 	}
 
 	accessHash, err := strconv.ParseInt(accessHashStr, 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("GROUP_HASH tidak valid: %w", err)
+		return 0, nil, fmt.Errorf("GROUP_HASH tidak valid: %w", err)
 	}
 
 	const zeroChannelID int64 = -1_000_000_000_000
 	channelID := -(chatID - zeroChannelID)
 
-	return &tg.InputPeerChannel{ChannelID: channelID, AccessHash: accessHash}, nil
+	return chatID, &tg.InputPeerChannel{ChannelID: channelID, AccessHash: accessHash}, nil
 }
 
 func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.MessageClass, entities tg.Entities, rootID int64, botUsername string) error {
@@ -563,8 +553,9 @@ func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.Message
 	isBotMention := false
 	for _, entity := range msg.Entities {
 		if mention, ok := entity.(*tg.MessageEntityMention); ok {
-			if mention.Offset+mention.Length <= len(text) {
-				mentionedText := text[mention.Offset : mention.Offset+mention.Length]
+			// Offset entity Telegram bersatuan UTF-16; potong via TextRange agar
+			// aman saat pesan memuat emoji/huruf non-BMP.
+			if mentionedText, ok := config.TextRange(text, mention.Offset, mention.Length); ok {
 				targetUsername := botUsername
 				if !strings.HasPrefix(targetUsername, "@") {
 					targetUsername = "@" + targetUsername
@@ -578,8 +569,23 @@ func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.Message
 	}
 	_, isPrivate := msg.PeerID.(*tg.PeerUser)
 
+	// Ekstraksi URL berlapis: entity URL/TextURL -> regex http(s)/www -> domain
+	// telanjang, lalu hanya URL platform yang dikenali yang masuk handler.
+	// Hasilnya sudah dinormalisasi, unik, dan dibatasi MaxURLsPerMessage.
+	supportedURLs := config.ExtractSupportedURLs(text, msg.Entities)
+
 	if !isCommand && isPrivate {
-		handleAutoDownload(ctx, text, tgClient, msg, entities)
+		// Di chat privat semua URL platform yang terdeteksi diproses.
+		for _, u := range supportedURLs {
+			handleAutoDownload(ctx, u, tgClient, msg, entities)
+		}
+		if len(supportedURLs) == 0 {
+			// Fallback perilaku lama: teks bisa berisi URL multi-baris atau
+			// format aneh yang lolos dari ekstraksi berlapis.
+			if config.IsSupportedURL(strings.TrimSpace(text)) {
+				handleAutoDownload(ctx, strings.TrimSpace(text), tgClient, msg, entities)
+			}
+		}
 		return nil
 	}
 
@@ -588,7 +594,10 @@ func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.Message
 		return handleCommand(ctx, tgClient, msg, entities, user, rootID, botUsername, text)
 	}
 	if isBotMention {
-		handleAutoDownload(ctx, text, tgClient, msg, entities)
+		// Di grup, bot yang di-mention memproses URL platform pertama.
+		if len(supportedURLs) > 0 {
+			handleAutoDownload(ctx, supportedURLs[0], tgClient, msg, entities)
+		}
 		return nil
 	}
 	return nil

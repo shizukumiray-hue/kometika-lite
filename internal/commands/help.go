@@ -15,30 +15,20 @@ import (
 	"kometika-lite/internal/media"
 )
 
-func HandleHelpCommand(ctx context.Context, client *tg.Client, msg *tg.Message, entities tg.Entities, user *tg.User, logger *zap.Logger) error {
-	peer, err := GetPeerFromMessage(ctx, client, msg, entities)
-	if err != nil || peer == nil {
-		logger.Error("Gagal dapatkan peer untuk command help", zap.Error(err))
-		return err
-	}
-
-	ownerID := os.Getenv("OWNER_ID")
-	adminURL := "tg://user?id=" + ownerID
-
-	htmlMsg := `<b>🛠 Panduan Penggunaan Kometika Lite Bot</b>
+// helpText dipisah dari fungsi supaya bisa dipakai ulang oleh /start (tombol
+// "Panduan") tanpa menduplikasi teks.
+const helpText = `<b>🛠 Panduan Penggunaan Kometika Lite Bot</b>
 
 <b>🚀 Platform yang Didukung:</b>
 • <b>TikTok</b> (Video No-Watermark, Album Foto, Audio)
 • <b>Instagram</b> (Reels, Post Carousel, Story)
 • <b>Facebook</b> (Video/Reels SD & HD)
 • <b>Twitter / X</b> (Video, Foto)
-• <b>YouTube Music</b> (Audio / Music MP3/M4A via <code>/music</code>)
 • <b>Terabox</b> (Direct Link Video/File)
 • <b>MediaFire</b> (Direct File Download)
 
 <b>⌨️ Perintah yang Tersedia:</b>
 • <code>/dl [url]</code> - Unduh link media di grup
-• <code>/music [url]</code> - Unduh musik/audio YouTube
 • <code>/ping</code> - Cek respons bot
 • <code>/uptime</code> - Cek status monitoring server (Owner only)
 • <code>/speedtest</code> - Uji kecepatan jaringan server bot
@@ -52,25 +42,57 @@ func HandleHelpCommand(ctx context.Context, client *tg.Client, msg *tg.Message, 
 💡 <i><b>Catatan:</b> Di Private Chat, cukup kirim link secara langsung.</i>
 `
 
-	replyMarkup := markup.InlineKeyboard(
-		markup.Row(
-			markup.URL("💬 Hubungi Admin", adminURL, markup.StyleBgPrimary()),
+// helpMarkup membangun inline keyboard panduan.
+// OWNER_ID dipakai untuk tombol "Hubungi Admin" (link tg://user).
+func helpMarkup() tg.ReplyMarkupClass {
+	ownerID := os.Getenv("OWNER_ID")
+	return markup.InlineKeyboard(
+		markup.InlineButtonRow(
+			markup.URL("💬 Hubungi Admin", "tg://user?id="+ownerID, markup.StyleBgPrimary()),
 		),
 	)
+}
 
-	sender := message.NewSender(client)
-	sentMsg, err := sender.To(peer).Reply(msg.ID).Markup(replyMarkup).StyledText(ctx, html.String(nil, htmlMsg))
-	if err != nil {
-		logger.Error("Gagal mengirim pesan help", zap.Error(err))
-		return err
+// SendHelpToPeer mengirim pesan panduan ke peer mana pun.
+//
+// Diekstrak dari HandleHelpCommand supaya handler callback (tombol "Panduan"
+// di /start) bisa memakai teks & tombol yang sama tanpa memalsukan objek
+// tg.Message. replyToMsgID <= 0 berarti kirim sebagai pesan baru.
+func SendHelpToPeer(ctx context.Context, client *tg.Client, peer tg.InputPeerClass, replyToMsgID int, logger *zap.Logger) error {
+	builder := message.NewSender(client).To(peer)
+	if replyToMsgID > 0 {
+		builder = builder.Reply(replyToMsgID)
 	}
 
-	msgID, errExt := media.ExtractMessageID(sentMsg)
-	if errExt == nil && msgID != 0 {
+	upd, err := builder.Markup(helpMarkup()).StyledText(ctx, html.String(nil, helpText))
+	if err != nil {
+		logger.Warn("Gagal mengirim panduan HTML, fallback ke plain text", zap.Error(err))
+		plain := "🛠 Panduan Kometika Lite\n\n" +
+			"Platform: TikTok, Instagram, Facebook, Twitter/X, TeraBox, MediaFire.\n\n" +
+			"• Private chat: kirim link langsung.\n" +
+			"• Grup / forum: .dl <link>\n" +
+			"• Cek fitur: /fiture\n" +
+			"• Bantuan lain: /help"
+		upd, err = builder.Text(ctx, plain)
+		if err != nil {
+			logger.Error("Gagal mengirim pesan panduan", zap.Error(err))
+			return err
+		}
+	}
+
+	if msgID, errExt := media.ExtractMessageID(upd); errExt == nil && msgID != 0 {
 		safeGo("help-cleanup", func() { scheduleHelpButtonCleanup(client, peer, msgID, logger) })
 	}
-
 	return nil
+}
+
+func HandleHelpCommand(ctx context.Context, client *tg.Client, msg *tg.Message, entities tg.Entities, user *tg.User, logger *zap.Logger) error {
+	peer, err := GetPeerFromMessage(ctx, client, msg, entities)
+	if err != nil || peer == nil {
+		logger.Error("Gagal dapatkan peer untuk command help", zap.Error(err))
+		return err
+	}
+	return SendHelpToPeer(ctx, client, peer, msg.ID, logger)
 }
 
 func scheduleHelpButtonCleanup(client *tg.Client, peer tg.InputPeerClass, msgID int, logger *zap.Logger) {

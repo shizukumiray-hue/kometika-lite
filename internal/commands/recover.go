@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"context"
+
 	"go.uber.org/zap"
 )
 
@@ -12,6 +14,15 @@ func safeGo(name string, fn func()) {
 	go func() {
 		defer recoverGoroutine(name)
 		fn()
+	}()
+}
+
+// safeGoCtx seperti safeGo tetapi menerima context yang dapat dibatalkan.
+// fn akan segera berhenti jika ctx selesai (misal saat shutdown bot).
+func safeGoCtx(name string, ctx context.Context, fn func(ctx context.Context)) {
+	go func() {
+		defer recoverGoroutine(name)
+		fn(ctx)
 	}()
 }
 

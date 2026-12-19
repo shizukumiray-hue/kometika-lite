@@ -400,7 +400,7 @@ func (m *MediaSender) UploadPhotoForReuse(ctx context.Context, peer tg.InputPeer
 // ================= ALBUM =================
 
 func (m *MediaSender) SendPhotoAlbumStream(ctx context.Context, peer tg.InputPeerClass,
-	readers []io.Reader, filenames []string, captions []string,
+	readers []io.Reader, filenames []string, captions []Caption,
 	replyTo *tg.InputReplyToMessage) error {
 
 	multiMedia := make([]tg.InputSingleMedia, 0, len(readers))
@@ -445,7 +445,7 @@ func (m *MediaSender) SendPhotoAlbumStream(ctx context.Context, peer tg.InputPee
 		}
 
 		// Siapkan caption (biasanya di gambar pertama)
-		caption := ""
+		caption := Caption{}
 		if i < len(captions) {
 			caption = captions[i]
 		}
@@ -466,7 +466,10 @@ func (m *MediaSender) SendPhotoAlbumStream(ctx context.Context, peer tg.InputPee
 				},
 			},
 			RandomID: randID,
-			Message:  caption,
+			Message:  caption.Text,
+		}
+		if len(caption.Entities) > 0 {
+			singleMedia.SetEntities(caption.Entities)
 		}
 		multiMedia = append(multiMedia, singleMedia)
 	}

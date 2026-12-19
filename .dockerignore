@@ -1,0 +1,58 @@
+# ==========================================
+# DOCKERIGNORE — Kometika Lite
+# File dan folder yang diabaikan saat build Docker image
+# ==========================================
+
+# Environment & secrets (WAJIB JANGAN MASUK KE IMAGE)
+.env
+*.env
+.env.example
+
+# Session & auth (diisi saat runtime, bukan di image)
+session.json
+session_terabox.json
+*.session
+
+# Database (dibuat saat runtime)
+*.db
+*.db-shm
+*.db-wal
+
+# Log files (dibuat saat runtime)
+*.log
+mybot.log
+
+# Binaries hasil build (tidak perlu masuk ke image)
+bot_lite
+terabox-sender
+terabox-dl
+*.exe
+
+# Temp & cache
+tmp/
+.cache/
+*.tmp
+
+# Git
+.git/
+.gitignore
+.github/
+
+# Dokumentasi & config contoh
+README.md
+AGENTS-KHUSUS-Kometika-Lite.md
+config.json.example
+
+# Go module cache (di-download saat build via go mod download)
+# Tidak perlu di-copy, tapi Go akan handle sendiri
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Test coverage
+coverage.out
+coverage.html

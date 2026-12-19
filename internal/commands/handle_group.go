@@ -213,7 +213,7 @@ func kirimAlbumStreamGroup(ctx context.Context, client *tg.Client, peer tg.Input
 
 		readers := make([]io.Reader, 0, len(batch))
 		filenames := make([]string, 0, len(batch))
-		captions := make([]string, 0, len(batch))
+		captions := make([]media.Caption, 0, len(batch))
 
 		for i, imgURL := range batch {
 			req, err := http.NewRequestWithContext(ctx, "GET", imgURL, nil)
@@ -257,9 +257,9 @@ func kirimAlbumStreamGroup(ctx context.Context, client *tg.Client, peer tg.Input
 			filenames = append(filenames, fmt.Sprintf("img_%d_%d.jpg", batchIdx, i))
 
 			if batchIdx == 0 && i == 0 {
-				captions = append(captions, fmt.Sprintf("🖼️ %s", title))
+				captions = append(captions, media.MediaCaption(title))
 			} else {
-				captions = append(captions, "")
+				captions = append(captions, media.Caption{})
 			}
 		}
 

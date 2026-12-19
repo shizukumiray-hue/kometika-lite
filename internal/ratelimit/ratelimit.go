@@ -53,7 +53,7 @@ func (ul *UserLimiter) Allow(userID int64) bool {
 	now := time.Now()
 	elapsed := now.Sub(bucket.lastRefill)
 	tokensToAdd := int(elapsed / ul.refillRate)
-	
+
 	if tokensToAdd > 0 {
 		bucket.tokens = min(bucket.tokens+tokensToAdd, ul.capacity)
 		bucket.lastRefill = bucket.lastRefill.Add(time.Duration(tokensToAdd) * ul.refillRate)
@@ -64,7 +64,7 @@ func (ul *UserLimiter) Allow(userID int64) bool {
 		bucket.tokens--
 		return true
 	}
-	
+
 	return false // Rate limited
 }
 
@@ -82,7 +82,7 @@ func (ul *UserLimiter) GetRemainingTokens(userID int64) int {
 	now := time.Now()
 	elapsed := now.Sub(bucket.lastRefill)
 	tokensToAdd := int(elapsed / ul.refillRate)
-	
+
 	if tokensToAdd > 0 {
 		bucket.tokens = min(bucket.tokens+tokensToAdd, ul.capacity)
 		bucket.lastRefill = bucket.lastRefill.Add(time.Duration(tokensToAdd) * ul.refillRate)

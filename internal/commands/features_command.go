@@ -48,15 +48,13 @@ func normalizeFeatureName(f string) string {
 		return "terabox"
 	case "mf":
 		return "mediafire"
-	case "music", "yt", "youtube":
-		return "music"
 	case "guest", "guest_mode":
 		return "guest_mode"
 	}
 	return f
 }
 
-var validFeatures = []string{"tiktok", "instagram", "facebook", "twitter", "music", "terabox", "mediafire", "guest_mode"}
+var validFeatures = []string{"tiktok", "instagram", "facebook", "twitter", "terabox", "mediafire", "guest_mode"}
 
 func HandleFeaturesCommand(ctx context.Context, client *tg.Client, msg *tg.Message, entities tg.Entities, logger *zap.Logger) error {
 	peer, err := GetPeerFromMessage(ctx, client, msg, entities)

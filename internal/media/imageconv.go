@@ -343,4 +343,3 @@ func padToSafeAspectRatio(src image.Image, maxAspect float64) image.Image {
 
 	return dst
 }
-

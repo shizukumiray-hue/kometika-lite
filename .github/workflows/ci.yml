@@ -1,0 +1,165 @@
+name: CI - Kometika Lite
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+permissions:
+  contents: read
+
+# Batalkan run lama jika ada push baru di branch/PR yang sama.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint, Format & Vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.1'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Download dependensi
+        run: go mod download
+
+      - name: Cek go.mod/go.sum konsisten (go mod tidy)
+        run: go mod tidy -diff
+
+      - name: Cek format (gofmt)
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "File berikut belum diformat:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          args: --timeout 10m
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.1'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Download dependensi
+        run: go mod download
+
+      - name: Jalankan tes
+        run: go test ./... -v -count=1
+
+  security:
+    name: Security Scan (Gosec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.1'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Install Gosec
+        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+
+      - name: Jalankan Gosec
+        run: gosec -fmt sarif -out gosec-results.sarif ./... || true
+
+      - name: Upload SARIF ke GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gosec-results.sarif
+        if: always()
+
+  build:
+    name: Build Binary ${{ matrix.goos }}_${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint, test, security]
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            output: kometika-lite-linux-amd64
+          - goos: linux
+            goarch: arm64
+            output: kometika-lite-linux-arm64
+          - goos: darwin
+            goarch: amd64
+            output: kometika-lite-darwin-amd64
+          - goos: darwin
+            goarch: arm64
+            output: kometika-lite-darwin-arm64
+          - goos: windows
+            goarch: amd64
+            output: kometika-lite-windows-amd64.exe
+
+    steps:
+      - name: Checkout kode
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.1'
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Download dependensi
+        run: go mod download
+
+      - name: Build binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -v -trimpath \
+            -ldflags="-s -w -X main.buildVersion=${{ github.run_number }}" \
+            -o "${{ matrix.output }}" .
+
+      - name: Cek binary
+        run: |
+          file "${{ matrix.output }}"
+          ls -lh "${{ matrix.output }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.output }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error

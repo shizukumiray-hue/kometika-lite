@@ -190,4 +190,3 @@ func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, err
 
 	return data, nil
 }
-

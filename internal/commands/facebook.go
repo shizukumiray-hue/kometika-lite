@@ -93,7 +93,7 @@ func processFacebook(ctx context.Context, client *tg.Client, lc *LoadingContext,
 	var replyMarkup tg.ReplyMarkupClass
 	if data.AudioURL != "" && data.ID != "" {
 		replyMarkup = markup.InlineKeyboard(
-			markup.Row(
+			markup.InlineButtonRow(
 				markup.Callback("📥 Unduh Audio (MP3)", []byte(fmt.Sprintf("mp3_%s", data.ID)),
 					markup.StyleBgPrimary(),
 				),
@@ -101,7 +101,7 @@ func processFacebook(ctx context.Context, client *tg.Client, lc *LoadingContext,
 		)
 	}
 
-	caption := fmt.Sprintf("📘 %s\n\n@Kometika_bot", title)
+	caption := media.MediaCaption(title)
 
 	mediaSender := media.NewMediaSender(client)
 	videoMsgUpdates, err := mediaSender.SendSmartMedia(

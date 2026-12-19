@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/gotd/td/telegram/message"
 	htmlparser "github.com/gotd/td/telegram/message/html"
@@ -10,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"kometika-lite/internal/api"
+	"kometika-lite/internal/config"
 )
 
 type CommandRouter struct {
@@ -56,8 +58,6 @@ func (r *CommandRouter) RouteCommand(ctx context.Context, msg *tg.Message, entit
 		return r.handleSpeedtest(ctx, msg, entities)
 	case "guestmode", "guest":
 		return r.handleGuestMode(ctx, msg, entities, user, args)
-	case "music", "playmusic":
-		return r.handleMusic(ctx, msg, entities, args)
 	case "help":
 		return r.handleHelp(ctx, msg, entities, user)
 	default:
@@ -69,7 +69,14 @@ func (r *CommandRouter) handleDL(ctx context.Context, msg *tg.Message, entities 
 	if len(args) < 1 {
 		return nil
 	}
-	url := args[0]
+	url := strings.Join(args, " ")
+	// Bila argumen bukan URL valid (mis. user menyalin teks lengkap), coba
+	// ekstrak dari seluruh pesan dengan ekstraksi berlapis (entity -> regex).
+	if config.NormalizeURL(url) == "" {
+		if first := config.FirstSupportedURL(msg.Message, msg.Entities); first != "" {
+			url = first
+		}
+	}
 	return HandleGroupDL(ctx, r.client, msg, entities, url, r.logger)
 }
 
@@ -246,19 +253,6 @@ func (r *CommandRouter) handleHelp(ctx context.Context, msg *tg.Message, entitie
 
 func (r *CommandRouter) handleGuestMode(ctx context.Context, msg *tg.Message, entities tg.Entities, user *tg.User, args []string) error {
 	return HandleGuestModeCommand(ctx, r.client, msg, entities, args, user, r.rootID, r.logger)
-}
-
-func (r *CommandRouter) handleMusic(ctx context.Context, msg *tg.Message, entities tg.Entities, args []string) error {
-	if len(args) < 1 {
-		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
-		if peer != nil {
-			replyTo := buildReplyTo(msg.ID, getTopicID(msg))
-			_ = sendGroupText(ctx, r.client, peer, "❌ Format salah.\nGunakan: /music <url_youtube>", replyTo)
-		}
-		return nil
-	}
-	url := args[0]
-	return HandleMusicCommand(ctx, r.client, msg, entities, url, r.logger)
 }
 
 func (r *CommandRouter) handleSpeedtest(ctx context.Context, msg *tg.Message, entities tg.Entities) error {

@@ -31,21 +31,24 @@ const (
 )
 
 var (
-	cachePeer   tg.InputPeerClass
-	cachePeerMu sync.Mutex
+	// cachePeens menyimpan cache peer per chat ID (multi-grup support).
+	// Key: chat ID, Value: InputPeerClass untuk upload media cache.
+	cachePeers   = make(map[int64]tg.InputPeerClass)
+	cachePeersMu sync.RWMutex
 )
 
-// InitGuestMode menyetel peer cache untuk upload media inline
-func InitGuestMode(peer tg.InputPeerClass) {
-	cachePeerMu.Lock()
-	defer cachePeerMu.Unlock()
-	cachePeer = peer
+// InitGuestMode menyetel peer cache untuk upload media inline per chat.
+// Dipanggil saat inisialisasi bot untuk setiap grup yang akan digunakan guest mode.
+func InitGuestMode(chatID int64, peer tg.InputPeerClass) {
+	cachePeersMu.Lock()
+	defer cachePeersMu.Unlock()
+	cachePeers[chatID] = peer
 }
 
-func getCachePeer() tg.InputPeerClass {
-	cachePeerMu.Lock()
-	defer cachePeerMu.Unlock()
-	return cachePeer
+func getCachePeer(chatID int64) tg.InputPeerClass {
+	cachePeersMu.RLock()
+	defer cachePeersMu.RUnlock()
+	return cachePeers[chatID]
 }
 
 // HandleGuestModeCommand menangani /guestmode atau /guest [on|off|status|toggle]
@@ -101,14 +104,18 @@ func HandleGuestModeCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 	return nil
 }
 
-// HandleBotGuestChatQuery menangani query Telegram UpdateBotGuestChatQuery
+// HandleBotGuestChatQuery menangani query Telegram UpdateBotGuestChatQuery.
+// Dipanggil ketika user mention @botusername di chat (private/grup/supergroup),
+// dengan atau tanpa reply ke pesan yang berisi URL.
 func HandleBotGuestChatQuery(ctx context.Context, client *tg.Client, upd *tg.UpdateBotGuestChatQuery, logger *zap.Logger) error {
 	msg, ok := upd.Message.(*tg.Message)
 	if !ok || msg.Message == "" {
 		return nil
 	}
+
 	text := msg.Message
 
+	// Ambil user ID yang memanggil bot
 	var userID int64
 	if msg.FromID != nil {
 		if peer, ok := msg.FromID.(*tg.PeerUser); ok {
@@ -121,8 +128,37 @@ func HandleBotGuestChatQuery(ctx context.Context, client *tg.Client, upd *tg.Upd
 		}
 	}
 
+	// Ambil chat ID untuk cache peer lookup
+	var chatID int64
+	if msg.PeerID != nil {
+		switch p := msg.PeerID.(type) {
+		case *tg.PeerUser:
+			chatID = p.UserID
+		case *tg.PeerChat:
+			chatID = p.ChatID
+		case *tg.PeerChannel:
+			chatID = p.ChannelID
+		}
+	}
+
 	queryID := upd.QueryID
-	url := extractURLFromText(text)
+
+	// Ekstraksi URL dari pesan trigger (@username)
+	url := config.FirstSupportedURL(text, msg.Entities)
+
+	// Jika tidak ada URL di pesan trigger, cek reference_messages (pesan yang di-reply)
+	if url == "" && len(upd.ReferenceMessages) > 0 {
+		for _, refMsg := range upd.ReferenceMessages {
+			if refMsgClass, ok := refMsg.(*tg.Message); ok && refMsgClass.Message != "" {
+				url = config.FirstSupportedURL(refMsgClass.Message, refMsgClass.Entities)
+				if url != "" {
+					logger.Info("URL ditemukan dari reference message (reply)", zap.String("url", url))
+					break
+				}
+			}
+		}
+	}
+
 	if url == "" {
 		return nil
 	}
@@ -134,7 +170,7 @@ func HandleBotGuestChatQuery(ctx context.Context, client *tg.Client, upd *tg.Upd
 		return err
 	}
 
-	logger.Info("Guest query", zap.String("url", url), zap.Int64("user_id", userID))
+	logger.Info("Guest query", zap.String("url", url), zap.Int64("user_id", userID), zap.Int64("chat_id", chatID))
 	log.LogInfo(ctx, "📩 Guest query: "+url)
 
 	inlineMsgID, err := sendGuestInlineResult(ctx, client, queryID, "⏳ Memproses URL, mohon tunggu...")
@@ -144,7 +180,12 @@ func HandleBotGuestChatQuery(ctx context.Context, client *tg.Client, upd *tg.Upd
 		return err
 	}
 
-	safeGo("guest-task", func() { processGuestTask(ctx, client, inlineMsgID, url, logger) })
+	// Buat context yang dapat dibatalkan untuk graceful shutdown
+	guestCtx, cancel := context.WithCancel(ctx)
+	safeGoCtx("guest-task", guestCtx, func(gCtx context.Context) {
+		processGuestTask(gCtx, client, inlineMsgID, url, chatID, logger)
+		cancel()
+	})
 	return nil
 }
 
@@ -165,7 +206,7 @@ func sendGuestInlineResult(ctx context.Context, client *tg.Client, queryID int64
 	return client.MessagesSetBotGuestChatResult(ctx, req)
 }
 
-func processGuestTask(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, logger *zap.Logger) {
+func processGuestTask(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, chatID int64, logger *zap.Logger) {
 	var err error
 	fm := config.GetFeatureManager()
 
@@ -175,28 +216,28 @@ func processGuestTask(ctx context.Context, client *tg.Client, inlineMsgID tg.Inp
 			editGuestInlineText(ctx, client, inlineMsgID, "❌ Fitur TikTok sedang dinonaktifkan.")
 			return
 		}
-		err = processGuestTikTok(ctx, client, inlineMsgID, url, logger)
+		err = processGuestTikTok(ctx, client, inlineMsgID, url, chatID, logger)
 
 	case config.IsPlatformURL(url, "instagram"):
 		if !fm.IsEnabled("instagram") {
 			editGuestInlineText(ctx, client, inlineMsgID, "❌ Fitur Instagram sedang dinonaktifkan.")
 			return
 		}
-		err = processGuestInstagram(ctx, client, inlineMsgID, url, logger)
+		err = processGuestInstagram(ctx, client, inlineMsgID, url, chatID, logger)
 
 	case config.IsPlatformURL(url, "facebook"):
 		if !fm.IsEnabled("facebook") {
 			editGuestInlineText(ctx, client, inlineMsgID, "❌ Fitur Facebook sedang dinonaktifkan.")
 			return
 		}
-		err = processGuestFacebook(ctx, client, inlineMsgID, url, logger)
+		err = processGuestFacebook(ctx, client, inlineMsgID, url, chatID, logger)
 
 	case config.IsPlatformURL(url, "twitter"):
 		if !fm.IsEnabled("twitter") {
 			editGuestInlineText(ctx, client, inlineMsgID, "❌ Fitur Twitter (X) sedang dinonaktifkan.")
 			return
 		}
-		err = processGuestTwitter(ctx, client, inlineMsgID, url, logger)
+		err = processGuestTwitter(ctx, client, inlineMsgID, url, chatID, logger)
 
 	default:
 		editGuestInlineText(ctx, client, inlineMsgID, "⚠️ Platform tidak didukung.\n\nGuest Mode saat ini hanya mendukung TikTok, Instagram, Facebook, dan Twitter (X).")
@@ -213,7 +254,7 @@ func processGuestTask(ctx context.Context, client *tg.Client, inlineMsgID tg.Inp
 
 // --- Platform Handlers ---
 
-func processGuestTikTok(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, logger *zap.Logger) error {
+func processGuestTikTok(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, chatID int64, logger *zap.Logger) error {
 	editGuestInlineText(ctx, client, inlineMsgID, "🔍 Mendeteksi TikTok...")
 	data, stream, err := tiktok.FetchTikTokDataWithFallback(ctx, logger, url, nil)
 	if err != nil {
@@ -237,14 +278,11 @@ func processGuestTikTok(ctx context.Context, client *tg.Client, inlineMsgID tg.I
 		Extension: ".mp4",
 	}
 	filename := fmt.Sprintf("%s.mp4", data.ID)
-	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, data.VideoURL, info, filename, data.CoverURL, 3)
+	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, chatID, data.VideoURL, info, filename, data.CoverURL, 3)
 	if err != nil {
 		return err
 	}
-	caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-	if len(caption) > 200 {
-		caption = caption[:200]
-	}
+	caption := media.MediaCaption(data.Title)
 	inputMedia := &tg.InputMediaDocument{
 		ID: &tg.InputDocument{
 			ID:            fileID,
@@ -255,7 +293,7 @@ func processGuestTikTok(ctx context.Context, client *tg.Client, inlineMsgID tg.I
 	return editGuestInlineMedia(ctx, client, inlineMsgID, inputMedia, caption)
 }
 
-func processGuestInstagram(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, logger *zap.Logger) error {
+func processGuestInstagram(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, chatID int64, logger *zap.Logger) error {
 	editGuestInlineText(ctx, client, inlineMsgID, "🔍 Mendeteksi Instagram...")
 	data, err := instagram.FetchInstagramDataWithFallback(ctx, url)
 	if err != nil {
@@ -273,14 +311,11 @@ func processGuestInstagram(ctx context.Context, client *tg.Client, inlineMsgID t
 			Extension: ".mp4",
 		}
 		filename := fmt.Sprintf("%s.mp4", data.ID)
-		fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, data.VideoURL, info, filename, data.CoverURL, 3)
+		fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, chatID, data.VideoURL, info, filename, data.CoverURL, 3)
 		if err != nil {
 			return err
 		}
-		caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-		if len(caption) > 400 {
-			caption = caption[:400]
-		}
+		caption := media.MediaCaption(data.Title)
 		inputMedia := &tg.InputMediaDocument{
 			ID: &tg.InputDocument{
 				ID:            fileID,
@@ -293,14 +328,11 @@ func processGuestInstagram(ctx context.Context, client *tg.Client, inlineMsgID t
 	if len(data.ImageURLs) == 1 {
 		imgURL := data.ImageURLs[0]
 		editGuestInlineText(ctx, client, inlineMsgID, "📥 Mengunduh foto...")
-		fileID, accessHash, fileRef, err := uploadImageToCacheWithRetry(ctx, client, imgURL, 3)
+		fileID, accessHash, fileRef, err := uploadImageToCacheWithRetry(ctx, client, chatID, imgURL, 3)
 		if err != nil {
 			return err
 		}
-		caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-		if len(caption) > 200 {
-			caption = caption[:200]
-		}
+		caption := media.MediaCaption(data.Title)
 		inputMedia := &tg.InputMediaPhoto{
 			ID: &tg.InputPhoto{
 				ID:            fileID,
@@ -313,7 +345,7 @@ func processGuestInstagram(ctx context.Context, client *tg.Client, inlineMsgID t
 	return fmt.Errorf("tidak ada media")
 }
 
-func processGuestFacebook(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, logger *zap.Logger) error {
+func processGuestFacebook(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, chatID int64, logger *zap.Logger) error {
 	editGuestInlineText(ctx, client, inlineMsgID, "🔍 Mendeteksi Facebook...")
 	data, err := facebook.FetchFacebookWithFallback(ctx, logger, url)
 	if err != nil {
@@ -329,14 +361,11 @@ func processGuestFacebook(ctx context.Context, client *tg.Client, inlineMsgID tg
 		Extension: ".mp4",
 	}
 	filename := fmt.Sprintf("%s.mp4", data.ID)
-	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, data.VidioURL, info, filename, data.CoverURL, 3)
+	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, chatID, data.VidioURL, info, filename, data.CoverURL, 3)
 	if err != nil {
 		return err
 	}
-	caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-	if len(caption) > 200 {
-		caption = caption[:200]
-	}
+	caption := media.MediaCaption(data.Title)
 	inputMedia := &tg.InputMediaDocument{
 		ID: &tg.InputDocument{
 			ID:            fileID,
@@ -347,7 +376,7 @@ func processGuestFacebook(ctx context.Context, client *tg.Client, inlineMsgID tg
 	return editGuestInlineMedia(ctx, client, inlineMsgID, inputMedia, caption)
 }
 
-func processGuestTwitter(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, logger *zap.Logger) error {
+func processGuestTwitter(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, url string, chatID int64, logger *zap.Logger) error {
 	editGuestInlineText(ctx, client, inlineMsgID, "🔍 Mendeteksi Twitter...")
 	data, err := twiter.FetchTwitterWithFallback(ctx, url)
 	if err != nil {
@@ -367,16 +396,13 @@ func processGuestTwitter(ctx context.Context, client *tg.Client, inlineMsgID tg.
 		Extension: ".mp4",
 	}
 	filename := fmt.Sprintf("%s.mp4", data.ID)
-	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, data.DownloadURL, info, filename, data.CoverURL, 3)
+	fileID, accessHash, fileRef, err := uploadMediaToCacheWithRetry(ctx, client, chatID, data.DownloadURL, info, filename, data.CoverURL, 3)
 	if err != nil {
-		fileID, accessHash, fileRef, err2 := uploadImageToCacheWithRetry(ctx, client, data.DownloadURL, 3)
+		fileID, accessHash, fileRef, err2 := uploadImageToCacheWithRetry(ctx, client, chatID, data.DownloadURL, 3)
 		if err2 != nil {
 			return err
 		}
-		caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-		if len(caption) > 200 {
-			caption = caption[:200]
-		}
+		caption := media.MediaCaption(data.Title)
 		inputMedia := &tg.InputMediaPhoto{
 			ID: &tg.InputPhoto{
 				ID:            fileID,
@@ -386,10 +412,7 @@ func processGuestTwitter(ctx context.Context, client *tg.Client, inlineMsgID tg.
 		}
 		return editGuestInlineMedia(ctx, client, inlineMsgID, inputMedia, caption)
 	}
-	caption := fmt.Sprintf("%s\n\n@Kometika_bot", data.Title)
-	if len(caption) > 400 {
-		caption = caption[:400]
-	}
+	caption := media.MediaCaption(data.Title)
 	inputMedia := &tg.InputMediaDocument{
 		ID: &tg.InputDocument{
 			ID:            fileID,
@@ -402,10 +425,10 @@ func processGuestTwitter(ctx context.Context, client *tg.Client, inlineMsgID tg.
 
 // --- Upload Helper Functions ---
 
-func uploadMediaToCacheWithRetry(ctx context.Context, client *tg.Client, mediaURL string, info api.ContentTypeInfo, filename, thumbURL string, maxRetries int) (int64, int64, []byte, error) {
+func uploadMediaToCacheWithRetry(ctx context.Context, client *tg.Client, chatID int64, mediaURL string, info api.ContentTypeInfo, filename, thumbURL string, maxRetries int) (int64, int64, []byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= maxRetries; attempt++ {
-		fileID, accessHash, fileRef, err := uploadMediaToCache(ctx, client, mediaURL, info, filename, thumbURL)
+		fileID, accessHash, fileRef, err := uploadMediaToCache(ctx, client, chatID, mediaURL, info, filename, thumbURL)
 		if err == nil {
 			return fileID, accessHash, fileRef, nil
 		}
@@ -421,10 +444,10 @@ func uploadMediaToCacheWithRetry(ctx context.Context, client *tg.Client, mediaUR
 	return 0, 0, nil, fmt.Errorf("setelah %d percobaan: %w", maxRetries, lastErr)
 }
 
-func uploadImageToCacheWithRetry(ctx context.Context, client *tg.Client, imageURL string, maxRetries int) (int64, int64, []byte, error) {
+func uploadImageToCacheWithRetry(ctx context.Context, client *tg.Client, chatID int64, imageURL string, maxRetries int) (int64, int64, []byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= maxRetries; attempt++ {
-		fileID, accessHash, fileRef, err := uploadImageToCache(ctx, client, imageURL)
+		fileID, accessHash, fileRef, err := uploadImageToCache(ctx, client, chatID, imageURL)
 		if err == nil {
 			return fileID, accessHash, fileRef, nil
 		}
@@ -440,7 +463,7 @@ func uploadImageToCacheWithRetry(ctx context.Context, client *tg.Client, imageUR
 	return 0, 0, nil, fmt.Errorf("setelah %d percobaan: %w", maxRetries, lastErr)
 }
 
-func uploadMediaToCache(ctx context.Context, client *tg.Client, mediaURL string, info api.ContentTypeInfo, filename, thumbURL string) (int64, int64, []byte, error) {
+func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, mediaURL string, info api.ContentTypeInfo, filename, thumbURL string) (int64, int64, []byte, error) {
 	stream, _, err := api.GetVideoStream(ctx, mediaURL)
 	if err != nil {
 		return 0, 0, nil, err
@@ -449,7 +472,7 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, mediaURL string,
 
 	limitedStream := io.LimitReader(stream, maxGuestVideoSize)
 
-	peer := getCachePeer()
+	peer := getCachePeer(chatID)
 	if peer == nil {
 		var err2 error
 		peer, err2 = getSelfPeer(ctx, client)
@@ -565,7 +588,7 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, mediaURL string,
 	return 0, 0, nil, fmt.Errorf("tidak dapat menemukan document ID")
 }
 
-func uploadImageToCache(ctx context.Context, client *tg.Client, imageURL string) (int64, int64, []byte, error) {
+func uploadImageToCache(ctx context.Context, client *tg.Client, chatID int64, imageURL string) (int64, int64, []byte, error) {
 	stream, _, err := api.GetVideoStream(ctx, imageURL)
 	if err != nil {
 		return 0, 0, nil, err
@@ -583,7 +606,7 @@ func uploadImageToCache(ctx context.Context, client *tg.Client, imageURL string)
 		body = convertedBody
 	}
 
-	peer := getCachePeer()
+	peer := getCachePeer(chatID)
 	if peer == nil {
 		var err2 error
 		peer, err2 = getSelfPeer(ctx, client)
@@ -689,24 +712,17 @@ func editGuestInlineText(ctx context.Context, client *tg.Client, inlineMsgID tg.
 	_, _ = client.MessagesEditInlineBotMessage(ctx, req)
 }
 
-func editGuestInlineMedia(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, media tg.InputMediaClass, caption string) error {
+func editGuestInlineMedia(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, inputMedia tg.InputMediaClass, caption media.Caption) error {
 	req := &tg.MessagesEditInlineBotMessageRequest{
 		ID:    inlineMsgID,
-		Media: media,
+		Media: inputMedia,
 	}
-	if caption != "" {
-		req.Message = caption
+	if caption.Text != "" {
+		req.Message = caption.Text
+		if len(caption.Entities) > 0 {
+			req.SetEntities(caption.Entities)
+		}
 	}
 	_, err := client.MessagesEditInlineBotMessage(ctx, req)
 	return err
-}
-
-func extractURLFromText(text string) string {
-	words := strings.Fields(text)
-	for _, w := range words {
-		if strings.HasPrefix(w, "http://") || strings.HasPrefix(w, "https://") {
-			return w
-		}
-	}
-	return ""
 }

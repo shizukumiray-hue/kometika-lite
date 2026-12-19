@@ -1,4 +1,4 @@
-name: Build and Release Kometika-Lite
+name: Release - Kometika Lite
 
 on:
   workflow_dispatch:
@@ -20,36 +20,48 @@ on:
         type: boolean
         default: false
 
+  push:
+    tags:
+      - 'v*'
+
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build for ${{ matrix.goos }}_${{ matrix.goarch }}
+    name: Build Binary ${{ matrix.goos }}_${{ matrix.goarch }}
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
         include:
           - goos: linux
             goarch: amd64
+            output: kometika-lite-linux-amd64
           - goos: linux
             goarch: arm64
+            output: kometika-lite-linux-arm64
           - goos: darwin
             goarch: amd64
+            output: kometika-lite-darwin-amd64
           - goos: darwin
             goarch: arm64
+            output: kometika-lite-darwin-arm64
+          - goos: windows
+            goarch: amd64
+            output: kometika-lite-windows-amd64.exe
 
     steps:
       - name: Checkout kode
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.26.1'
           cache: true
-          cache-dependency-path: 'go.sum'
+          cache-dependency-path: go.sum
 
       - name: Download dependensi
         run: go mod download
@@ -60,29 +72,18 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          OUTPUT_NAME="kometika-lite-${GOOS}-${GOARCH}"
-          go build -v -ldflags="-s -w" -o "$OUTPUT_NAME" .
-          echo "OUTPUT_FILE=$OUTPUT_NAME" >> $GITHUB_ENV
+          go build -v -ldflags="-s -w -X main.buildVersion=${{ github.run_number }}" -o "${{ matrix.output }}" .
 
       - name: Cek binary
         run: |
-          file "$OUTPUT_FILE"
-          ls -lh "$OUTPUT_FILE"
-
-      - name: Kompres binary (UPX)
-        run: |
-          if [ "$GOOS" = "linux" ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq upx-ucl
-            upx --best "$OUTPUT_FILE" || echo "UPX gagal, lanjut tanpa kompresi"
-            ls -lh "$OUTPUT_FILE"
-          fi
+          file "${{ matrix.output }}"
+          ls -lh "${{ matrix.output }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kometika-lite-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ env.OUTPUT_FILE }}
+          name: ${{ matrix.output }}
+          path: ${{ matrix.output }}
           if-no-files-found: error
 
   release:
@@ -93,13 +94,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download artifacts
+      - name: Download semua artifact
         uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Determine Tag and Name
+      - name: Tentukan Tag dan Nama Release
         id: vars
         run: |
           INPUT_TAG="${{ github.event.inputs.tag_name }}"
@@ -121,7 +122,7 @@ jobs:
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "name=$NAME" >> $GITHUB_OUTPUT
 
-      - name: Upload ke Release
+      - name: Upload ke GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*

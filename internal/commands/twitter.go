@@ -166,7 +166,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		fullStream = stream
 	}
 
-	caption := fmt.Sprintf("%s\n\n@Kometika_bot", title)
+	caption := media.MediaCaption(title)
 
 	// ===============================================
 	// 6A. LOGIKA SINGLE PHOTO (In-Memory RAM Convert)
@@ -197,8 +197,11 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		req := &tg.MessagesSendMediaRequest{
 			Peer:     peer,
 			Media:    &tg.InputMediaUploadedPhoto{File: uploadedFile},
-			Message:  caption,
+			Message:  caption.Text,
 			RandomID: time.Now().UnixNano(),
+		}
+		if len(caption.Entities) > 0 {
+			req.SetEntities(caption.Entities)
 		}
 		if replyTo != nil {
 			req.SetReplyTo(replyTo)
@@ -237,7 +240,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 	mediaSender := media.NewMediaSender(client)
 
 	videoMsgUpdates, err := mediaSender.SendDynamicStream(
-		ctx, peer, fullStream, info, filename, caption, nil, replyTo, thumbFile,
+		ctx, peer, fullStream, info, filename, media.MediaCaption(title), nil, replyTo, thumbFile,
 	)
 
 	if err != nil {

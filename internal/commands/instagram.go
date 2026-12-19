@@ -221,7 +221,7 @@ func sendInstagramSinglePhoto(
 		return fmt.Errorf("gagal registrasi foto Instagram: %w", err)
 	}
 
-	caption := fmt.Sprintf("📷 %s\n\n@Kometika_bot", title)
+	caption := media.MediaCaption(title)
 
 	randID, err := media.RandomID()
 	if err != nil {
@@ -231,8 +231,11 @@ func sendInstagramSinglePhoto(
 	req := &tg.MessagesSendMediaRequest{
 		Peer:     peer,
 		Media:    uploadedMedia,
-		Message:  caption,
+		Message:  caption.Text,
 		RandomID: randID,
+	}
+	if len(caption.Entities) > 0 {
+		req.SetEntities(caption.Entities)
 	}
 
 	if replyTo != nil {
@@ -297,7 +300,7 @@ func sendInstagramVideo(
 
 	replyMarkup := buildInstagramAudioButton(audioURL, videoID)
 
-	caption := fmt.Sprintf("🎬 %s\n\n@Kometika_bot", title)
+	caption := media.MediaCaption(title)
 	filename := fmt.Sprintf("%s.mp4", safeInstagramFileID(videoID))
 
 	mediaSender := media.NewMediaSender(client)
@@ -425,7 +428,7 @@ func buildInstagramAudioButton(audioURL string, videoID string) tg.ReplyMarkupCl
 		return nil
 	}
 	return markup.InlineKeyboard(
-		markup.Row(
+		markup.InlineButtonRow(
 			markup.Callback("🎵 Unduh Audio (MP3)", []byte(fmt.Sprintf("mp3_%s", videoID)),
 				markup.StyleBgPrimary(),
 			),

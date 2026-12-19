@@ -186,7 +186,7 @@ func sendMediaFireFile(ctx context.Context, client *tg.Client, peer tg.InputPeer
 		fullStream,
 		info,
 		filename,
-		caption,
+		media.PlainCaption(caption),
 		nil, // replyMarkup
 		replyTo,
 		thumbFile,

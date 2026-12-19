@@ -136,14 +136,14 @@ func processTikTok(ctx context.Context, client *tg.Client, lc *LoadingContext, u
 	var replyMarkup tg.ReplyMarkupClass
 	if data.AudioURL != "" && data.ID != "" {
 		replyMarkup = markup.InlineKeyboard(
-			markup.Row(
+			markup.InlineButtonRow(
 				markup.Callback("🎧 Unduh Audio (MP3)", fmt.Appendf([]byte{}, "mp3_%s", data.ID),
 					markup.StyleBgPrimary()),
 			),
 		)
 	}
 
-	caption := fmt.Sprintf("%s\n\n@Kometika_bot", title)
+	caption := media.MediaCaption(title)
 	filename := fmt.Sprintf("%s.mp4", data.ID)
 
 	// Kirim dengan dynamic stream
@@ -251,7 +251,7 @@ func kirimAlbumStream(ctx context.Context, client *tg.Client, peer tg.InputPeerC
 	for batchIdx, batch := range batches {
 		readers := make([]io.Reader, 0, len(batch))
 		filenames := make([]string, 0, len(batch))
-		captions := make([]string, 0, len(batch))
+		captions := make([]media.Caption, 0, len(batch))
 
 		for i, imgURL := range batch {
 			req, err := http.NewRequestWithContext(ctx, "GET", imgURL, nil)
@@ -289,9 +289,9 @@ func kirimAlbumStream(ctx context.Context, client *tg.Client, peer tg.InputPeerC
 			readers = append(readers, bytes.NewReader(body))
 			filenames = append(filenames, fmt.Sprintf("tiktok_%d_%d.jpg", batchIdx, i))
 			if batchIdx == 0 && i == 0 {
-				captions = append(captions, fmt.Sprintf("🖼️ %s\n\n@Kometika_bot", title))
+				captions = append(captions, media.MediaCaption(title))
 			} else {
-				captions = append(captions, "")
+				captions = append(captions, media.Caption{})
 			}
 		}
 

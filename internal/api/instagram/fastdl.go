@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	fastdlKey, _   = hex.DecodeString("1c3b62b60c1f6accb9f03bfc00839fa3346d13b92b3a7b691a533b7ed01aa52c")
+	fastdlKey, _    = hex.DecodeString("1c3b62b60c1f6accb9f03bfc00839fa3346d13b92b3a7b691a533b7ed01aa52c")
 	fastdlSessionTS = "1784922230712"
 )
 
@@ -293,8 +293,8 @@ func fetchFastdlStory(url, shortcode string) (*UniversalInstagramData, error) {
 func parseFastdlStory(data []byte, shortcode string) (*UniversalInstagramData, error) {
 	var wrapper struct {
 		Result []struct {
-			Pk      string `json:"pk"`
-			TakenAt int64  `json:"taken_at"`
+			Pk             string `json:"pk"`
+			TakenAt        int64  `json:"taken_at"`
 			ImageVersions2 struct {
 				Candidates []struct {
 					URL string `json:"url"`
@@ -305,7 +305,7 @@ func parseFastdlStory(data []byte, shortcode string) (*UniversalInstagramData, e
 				Width  int    `json:"width"`
 				Height int    `json:"height"`
 			} `json:"video_versions"`
-			User    *struct {
+			User *struct {
 				Username string `json:"username"`
 			} `json:"user"`
 			HasAudio bool `json:"has_audio"`
