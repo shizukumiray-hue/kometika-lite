@@ -117,7 +117,7 @@ func FetchTweetData(ctx context.Context, tweetURL string) (*TwitterUniversalData
 	if err != nil {
 		return nil, fmt.Errorf("failed to call fxtwitter API: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)

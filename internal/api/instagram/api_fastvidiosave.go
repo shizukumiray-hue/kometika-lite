@@ -76,7 +76,7 @@ func fetchAllinone(ctx context.Context, c *client.Client, encryptedURL string) (
 	if err != nil {
 		return nil, fmt.Errorf("request /allinone gagal: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("status /allinone: %d", resp.StatusCode)
@@ -101,7 +101,7 @@ func fetchAudio(ctx context.Context, c *client.Client, encryptedURL string) (*re
 	if err != nil {
 		return nil, fmt.Errorf("request /audio gagal: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("status /audio: %d", resp.StatusCode)
@@ -136,7 +136,7 @@ func FetchFastVidioSave(rawURL string) (*UniversalInstagramData, error) {
 
 	// buat client httpcloak
 	c := client.NewClient("chrome-143")
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	// ambil data allinone
 	dataAll, err := fetchAllinone(context.Background(), c, encrypted)

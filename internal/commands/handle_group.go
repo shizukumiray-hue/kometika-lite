@@ -73,7 +73,7 @@ func GetChannelInfo(ctx context.Context, client *tg.Client, channelID int64) (ac
 		},
 	})
 	if err != nil {
-		return 0, "", "", fmt.Errorf("ChannelsGetChannels failed: %w", err)
+		return 0, "", "", fmt.Errorf("channelsGetChannels failed: %w", err)
 	}
 
 	chats := result.GetChats()
@@ -235,7 +235,7 @@ func kirimAlbumStreamGroup(ctx context.Context, client *tg.Client, peer tg.Input
 			}
 
 			body, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if err != nil {
 				logger.Warn("Gagal baca body gambar", zap.Error(err))
 				continue

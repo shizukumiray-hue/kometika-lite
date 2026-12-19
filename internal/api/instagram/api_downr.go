@@ -98,7 +98,7 @@ func ensureSession(client *http.Client) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Debug cookie
 	cookies := client.Jar.Cookies(req.URL)
@@ -154,7 +154,7 @@ func FetchDownr(igURL string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("request gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)

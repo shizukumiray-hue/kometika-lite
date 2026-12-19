@@ -25,7 +25,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
-	jpeg.Encode(f, img, &jpeg.Options{Quality: 90})
+	_ = jpeg.Encode(f, img, &jpeg.Options{Quality: 90})
 }

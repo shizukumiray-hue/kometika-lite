@@ -117,8 +117,8 @@ func (r *rotatingFile) Write(p []byte) (int, error) {
 }
 
 func (r *rotatingFile) rotate() {
-	_ = r.File.Sync()
-	_ = r.File.Close()
+	_ = r.Sync()
+	_ = r.Close()
 	_ = os.Remove(r.path + ".1")
 	_ = os.Rename(r.path, r.path+".1")
 	f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o666)
@@ -341,7 +341,7 @@ func loadConfig() {
 				for k, v := range conf {
 					envKey := strings.ToUpper(k)
 					if os.Getenv(envKey) == "" {
-						os.Setenv(envKey, fmt.Sprintf("%v", v))
+						_ = os.Setenv(envKey, fmt.Sprintf("%v", v))
 					}
 				}
 				break
@@ -359,7 +359,7 @@ func main() {
 	cleanupTmpFiles()
 	defer logger.Sync()
 	db.InitDB("kometika_bot.db")
-	defer db.DB.Close()
+	defer func() { _ = db.DB.Close() }()
 
 	cache.StartJanitor()
 
@@ -470,7 +470,7 @@ func main() {
 			logger.Info("Cache group untuk Guest Mode berhasil diinisialisasi", zap.Int64("chat_id", chatID))
 		}
 
-		logger.Info("Bot Kometika Lite running")
+		logger.Info("Bot Kometika Lite running", zap.String("version", buildVersion))
 		<-ctx.Done()
 		return ctx.Err()
 	})
@@ -651,7 +651,7 @@ func handleCallbackQuery(ctx context.Context, tgClient *tg.Client, query *tg.Upd
 		media.SendTextMessage(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
 		return nil
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	mediaSender := media.NewMediaSender(tgClient)
 	msgSender := message.NewSender(tgClient)
 

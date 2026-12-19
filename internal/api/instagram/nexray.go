@@ -31,7 +31,7 @@ func FetchInstagramFromNexRay(instaURL string) (*UniversalInstagramData, error) 
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke NexRay gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -43,7 +43,7 @@ func FetchInstagramFromNexRay(instaURL string) (*UniversalInstagramData, error) 
 		return nil, fmt.Errorf("gagal parsing JSON NexRay: %v", err)
 	}
 	if !raw.Status {
-		return nil, fmt.Errorf("NexRay API mengembalikan status false")
+		return nil, fmt.Errorf("nexRay API mengembalikan status false")
 	}
 	if len(raw.Result.Media) == 0 {
 		return nil, fmt.Errorf("tidak ada media dalam respons")

@@ -32,10 +32,6 @@ type saveFromResponse struct {
 	} `json:"data"`
 }
 
-func init() {
-	rand.Seed(time.Now().UnixNano()) // Diperbaiki: menambahkan rand.Seed
-}
-
 func GenerateUniqueID(facebookURL string) string {
 	hash := md5.Sum([]byte(facebookURL))
 	hexHash := hex.EncodeToString(hash[:]) // 32 karakter hex
@@ -73,7 +69,7 @@ func GetFacebookVideoData(videoURL string) (*FacebookUniversalVideoData, error) 
 	if err != nil {
 		return nil, fmt.Errorf("gagal menghubungi API: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("API mengembalikan HTTP error %d", resp.StatusCode)

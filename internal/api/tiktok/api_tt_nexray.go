@@ -29,7 +29,7 @@ func FetchNexRay(videoUrl string) (*UniversalTikTokData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke NexRay gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -41,7 +41,7 @@ func FetchNexRay(videoUrl string) (*UniversalTikTokData, error) {
 		return nil, fmt.Errorf("gagal parsing JSON NexRay: %v", err)
 	}
 	if !data.Status {
-		return nil, fmt.Errorf("NexRay status false")
+		return nil, fmt.Errorf("nexRay status false")
 	}
 
 	videoID := data.Result.ID

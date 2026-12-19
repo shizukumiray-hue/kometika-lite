@@ -93,7 +93,7 @@ func (s *ssstikScraper) getMedia(targetURL string) (*ssstikData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer respGet.Body.Close()
+	defer func() { _ = respGet.Body.Close() }()
 
 	bodyGet, _ := io.ReadAll(respGet.Body)
 	ttRegex := regexp.MustCompile(`s_tt\s*=\s*'([^']+)'`)
@@ -120,7 +120,7 @@ func (s *ssstikScraper) getMedia(targetURL string) (*ssstikData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer respPost.Body.Close()
+	defer func() { _ = respPost.Body.Close() }()
 
 	bodyBytes, _ := io.ReadAll(respPost.Body)
 	rawHTML := string(bodyBytes)
@@ -168,7 +168,7 @@ func (s *ssstikScraper) getMedia(targetURL string) (*ssstikData, error) {
 			reqRender.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/102.0.5059.159 Safari/537.36")
 			respRender, err := s.Client.Do(reqRender)
 			if err == nil {
-				defer respRender.Body.Close()
+				defer func() { _ = respRender.Body.Close() }()
 				renderHTML, _ := goquery.NewDocumentFromReader(respRender.Body)
 				renderedLink, ok := renderHTML.Find("a").Attr("href")
 				if ok {

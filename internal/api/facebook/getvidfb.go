@@ -39,10 +39,10 @@ func FetchFacebookGetVidFB(videoURL string) (*FacebookUniversalVideoData, error)
 	if err != nil {
 		return nil, fmt.Errorf("request GetVidFB gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GetVidFB HTTP error: %d", resp.StatusCode)
+		return nil, fmt.Errorf("getVidFB HTTP error: %d", resp.StatusCode)
 	}
 
 	doc, err := goquery.NewDocumentFromReader(resp.Body)

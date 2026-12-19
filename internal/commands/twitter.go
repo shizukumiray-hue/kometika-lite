@@ -152,7 +152,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		}
 		return nil
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	// 5. Deteksi tipe konten otomatis
 	info, fullStream, err := api.DetectAndClassifyStream(stream)

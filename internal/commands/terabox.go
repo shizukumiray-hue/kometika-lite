@@ -224,7 +224,7 @@ func newTeraboxChunkGetter(ctx context.Context, dlURL string, wantBytes int64) a
 				zap.L().Warn("Percobaan download Terabox dapat status salah",
 					zap.Int("attempt", attempt+1),
 					zap.Int("status", resp.StatusCode))
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				continue
 			}
 
@@ -245,7 +245,7 @@ func newTeraboxChunkGetter(ctx context.Context, dlURL string, wantBytes int64) a
 						zap.Int("attempt", attempt+1),
 						zap.Int64("got", resp.ContentLength),
 						zap.Int64("want", wantBytes))
-					resp.Body.Close()
+					_ = resp.Body.Close()
 					continue
 				}
 			}
@@ -256,7 +256,7 @@ func newTeraboxChunkGetter(ctx context.Context, dlURL string, wantBytes int64) a
 				zap.L().Warn("Percobaan download Terabox dapat konten salah",
 					zap.Int("attempt", attempt+1),
 					zap.String("content_type", ct))
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				continue
 			}
 
@@ -791,7 +791,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 	}
 	tmpPath := tmp.Name()
 	defer func() {
-		tmp.Close()
+		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
 
@@ -893,7 +893,7 @@ func processZipDownload(client *tg.Client, peer tg.InputPeerClass, files []terab
 		_ = media.EditHTML(ctx, client, peer, menuMsgID, "❌ Gagal menginisialisasi penyimpanan di server.")
 		return
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 3)
@@ -962,7 +962,7 @@ func processZipDownload(client *tg.Client, peer tg.InputPeerClass, files []terab
 	_ = media.EditHTML(ctx, client, peer, menuMsgID, "📦 <b>Mengkompresi file menjadi ZIP...</b>")
 
 	zipFilePath := filepath.Join(os.TempDir(), fmt.Sprintf("TeraboxBatch_%s.zip", reqID))
-	defer os.Remove(zipFilePath)
+	defer func() { _ = os.Remove(zipFilePath) }()
 
 	err = createZipFromDir(tmpDir, zipFilePath)
 	if err != nil {
@@ -1034,22 +1034,32 @@ func downloadFileToPath(ctx context.Context, url string, dest string, wantBytes 
 	// bersamaan, jadi total koneksi dibatasi).
 	get := newTeraboxChunkGetter(ctx, url, wantBytes)
 	if perr := api.ParallelDownload(ctx, f, wantBytes, 2, get); perr != nil {
-		f.Close()
+		_ = f.Close()
 		_ = os.Remove(dest)
 		return perr
 	}
 	return f.Close()
 }
 
-func createZipFromDir(sourceDir, zipFilePath string) error {
+func createZipFromDir(sourceDir, zipFilePath string) (err error) {
 	zipFile, err := os.Create(zipFilePath)
 	if err != nil {
 		return err
 	}
-	defer zipFile.Close()
+	// archive.Close menulis central directory ZIP, jadi error-nya jangan dibuang.
+	// Defer berjalan LIFO: archive ditutup lebih dulu, baru file-nya.
+	defer func() {
+		if cerr := zipFile.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
 
 	archive := zip.NewWriter(zipFile)
-	defer archive.Close()
+	defer func() {
+		if cerr := archive.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
 
 	return filepath.Walk(sourceDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -1080,7 +1090,7 @@ func createZipFromDir(sourceDir, zipFilePath string) error {
 		if err != nil {
 			return err
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		_, err = io.Copy(writer, file)
 		return err

@@ -62,7 +62,7 @@ func (c *Client) GetUniversalData(tiktokURL string) (*UniversalTikTokData, error
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	if err != nil {
@@ -113,7 +113,7 @@ func (c *Client) GetUniversalData(tiktokURL string) (*UniversalTikTokData, error
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if strings.Contains(resp.Request.URL.Path, "err") {
 		return nil, errors.New("URL TikTok tidak valid atau error")

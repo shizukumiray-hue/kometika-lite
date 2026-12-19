@@ -40,7 +40,7 @@ func (fm *FeatureManager) Enable(feature string) {
 	defer fm.mu.Unlock()
 
 	fm.features[feature] = true
-	go db.SetFeatureStatus(feature, true)
+	go func() { _ = db.SetFeatureStatus(feature, true) }()
 }
 
 func (fm *FeatureManager) Disable(feature string) {
@@ -48,7 +48,7 @@ func (fm *FeatureManager) Disable(feature string) {
 	defer fm.mu.Unlock()
 
 	fm.features[feature] = false
-	go db.SetFeatureStatus(feature, false)
+	go func() { _ = db.SetFeatureStatus(feature, false) }()
 }
 
 func (fm *FeatureManager) IsEnabled(feature string) bool {

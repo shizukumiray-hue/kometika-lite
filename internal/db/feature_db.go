@@ -50,7 +50,7 @@ func GetAllFeatures() (map[string]bool, error) {
 	if err != nil {
 		return features, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var name string

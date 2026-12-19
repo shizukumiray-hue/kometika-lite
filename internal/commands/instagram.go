@@ -196,7 +196,7 @@ func sendInstagramSinglePhoto(
 	if err != nil {
 		return fmt.Errorf("gagal buka stream foto Instagram: %w", err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	photoReader, err := media.ProcessAndValidateImage(stream, logger)
 	if err != nil {
@@ -286,7 +286,7 @@ func sendInstagramVideo(
 	if err != nil {
 		return fmt.Errorf("gagal buka stream video Instagram: %w", err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	info, fullStream, cleanupFn, err := detectInstagramContentWithFallback(ctx, logger, videoURL, stream)
 	if err != nil {

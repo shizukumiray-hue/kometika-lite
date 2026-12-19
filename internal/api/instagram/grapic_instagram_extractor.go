@@ -44,7 +44,7 @@ func FetchInstagramPost(shortcode string) (*UniversalInstagramData, error) {
 		client.WithTimeout(1*time.Minute),
 		client.WithRetry(2),
 	)
-	defer httpClient.Close()
+	defer func() { _ = httpClient.Close() }()
 
 	ctx := context.Background()
 	customHeaders := map[string][]string{
@@ -58,7 +58,7 @@ func FetchInstagramPost(shortcode string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("request gagal: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -173,7 +173,7 @@ func FetchInstagramStory(storyID string) (*UniversalInstagramData, error) {
 		client.WithTimeout(60*time.Second),
 		client.WithRetry(2),
 	)
-	defer httpClient.Close()
+	defer func() { _ = httpClient.Close() }()
 
 	ctx := context.Background()
 	customHeaders := map[string][]string{
@@ -187,7 +187,7 @@ func FetchInstagramStory(storyID string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("request gagal: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

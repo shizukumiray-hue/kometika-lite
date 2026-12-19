@@ -73,7 +73,7 @@ func HandleFeaturesCommand(ctx context.Context, client *tg.Client, msg *tg.Messa
 		if fm.IsEnabled(feature) {
 			statusIcon = "✅ Aktif"
 		}
-		sb.WriteString(fmt.Sprintf("<code>%-14s</code> %s\n", strings.Title(feature), statusIcon))
+		fmt.Fprintf(&sb, "<code>%-14s</code> %s\n", capitalize(feature), statusIcon)
 	}
 
 	sb.WriteString("\n🔒 Hanya owner yang dapat mengubah status fitur.")
@@ -109,7 +109,7 @@ func HandleFeatureOnCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 
 	fm.Enable(feature)
 	logger.Info("Fitur diaktifkan oleh owner", zap.String("feature", feature))
-	_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("✅ Fitur <b>%s</b> telah <u>diaktifkan</u>.", strings.Title(feature))))
+	_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("✅ Fitur <b>%s</b> telah <u>diaktifkan</u>.", capitalize(feature))))
 	return nil
 }
 
@@ -135,7 +135,7 @@ func HandleFeatureOffCommand(ctx context.Context, client *tg.Client, msg *tg.Mes
 
 	fm.Disable(feature)
 	logger.Info("Fitur dinonaktifkan oleh owner", zap.String("feature", feature))
-	_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> telah <u>dinonaktifkan</u>.", strings.Title(feature))))
+	_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> telah <u>dinonaktifkan</u>.", capitalize(feature))))
 	return nil
 }
 
@@ -149,4 +149,12 @@ func GetUserIDFromMessage(msg *tg.Message) int64 {
 	default:
 		return 0
 	}
+}
+
+// capitalize mengubah huruf pertama menjadi kapital tanpa mengganti huruf lain.
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }

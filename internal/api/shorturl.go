@@ -106,7 +106,7 @@ func tryShortener(api APIConfig, payload []byte, requestID string) (string, erro
 		)
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		zap.L().Warn("Unexpected status code",

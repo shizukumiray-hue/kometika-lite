@@ -42,10 +42,10 @@ func FetchInstagramFromDownloadGram(instaURL string) (*UniversalInstagramData, e
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke DownloadGram gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("DownloadGram mengembalikan status HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("downloadGram mengembalikan status HTTP %d", resp.StatusCode)
 	}
 
 	// 4. BACA DAN BERSIHKAN RAW RESPONSE

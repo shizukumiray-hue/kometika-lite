@@ -129,7 +129,7 @@ func FetchMedia(teraboxURL string) ([]Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("homepage request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func FetchMedia(teraboxURL string) ([]Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("search request failed: %w", err)
 	}
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp2.Body)
 	if err != nil {

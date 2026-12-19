@@ -139,7 +139,7 @@ func sendMediaFireFile(ctx context.Context, client *tg.Client, peer tg.InputPeer
 	if err != nil {
 		return fmt.Errorf("gagal membuka stream: %w", err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	caption := fmt.Sprintf("📁 %s\n📦 Ukuran: %s\n\n@Kometika_bot", data.Title, data.Size)
 

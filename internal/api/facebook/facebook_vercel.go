@@ -26,9 +26,9 @@ func FetchFacebookVercel(videoURL string) (*FacebookUniversalVideoData, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Get(apiURL)
 	if err != nil {
-		return nil, fmt.Errorf("Vercel gagal: %v", err)
+		return nil, fmt.Errorf("vercel gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -40,7 +40,7 @@ func FetchFacebookVercel(videoURL string) (*FacebookUniversalVideoData, error) {
 		return nil, fmt.Errorf("JSON Vercel invalid: %v", err)
 	}
 	if !data.Status {
-		return nil, fmt.Errorf("Vercel status false")
+		return nil, fmt.Errorf("vercel status false")
 	}
 
 	hd := data.Data.Hd

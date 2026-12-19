@@ -27,7 +27,9 @@ func FetchFacebookFlyDev(videoURL string) (*FacebookUniversalVideoData, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	_ = writer.WriteField("url", videoURL)
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("gagal finalisasi multipart: %w", err)
+	}
 
 	req, _ := http.NewRequest("POST", "https://facebook-video-downloader.fly.dev/app/main.php", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -35,9 +37,9 @@ func FetchFacebookFlyDev(videoURL string) (*FacebookUniversalVideoData, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("FlyDev gagal: %v", err)
+		return nil, fmt.Errorf("flyDev gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -49,7 +51,7 @@ func FetchFacebookFlyDev(videoURL string) (*FacebookUniversalVideoData, error) {
 		return nil, fmt.Errorf("JSON FlyDev invalid: %v", err)
 	}
 	if !data.Success {
-		return nil, fmt.Errorf("FlyDev success false")
+		return nil, fmt.Errorf("flyDev success false")
 	}
 
 	hd := data.Links.HighQuality

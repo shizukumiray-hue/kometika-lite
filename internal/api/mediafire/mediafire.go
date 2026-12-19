@@ -25,7 +25,7 @@ func FetchMediaFireData(rawURL string) (*MediaFireData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengambil halaman: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("status HTTP %d", resp.StatusCode)

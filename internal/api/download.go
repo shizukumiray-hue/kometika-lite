@@ -41,7 +41,7 @@ func ParallelDownload(ctx context.Context, f *os.File, total int64, threads int,
 	if err != nil {
 		return fmt.Errorf("cek dukungan range: %w", err)
 	}
-	probe.Body.Close()
+	_ = probe.Body.Close()
 
 	switch probe.StatusCode {
 	case http.StatusPartialContent:
@@ -64,17 +64,6 @@ func ParallelDownload(ctx context.Context, f *os.File, total int64, threads int,
 
 	default:
 		return fmt.Errorf("probe download: status %d", probe.StatusCode)
-	}
-}
-
-// goRecover memulihkan panic di goroutine yang di-spawn manual di package api.
-// Panic di goroutine mana pun tanpa recover akan mematikan seluruh proses.
-func goRecover(name string) {
-	if r := recover(); r != nil {
-		zap.L().Error("Panic di goroutine "+name,
-			zap.Any("recover", r),
-			zap.Stack("stack"),
-		)
 	}
 }
 
@@ -138,12 +127,12 @@ func parallelChunks(ctx context.Context, f *os.File, total int64, threads int, g
 					continue
 				}
 				if res.StatusCode != http.StatusPartialContent {
-					res.Body.Close()
+					_ = res.Body.Close()
 					lastErr = fmt.Errorf("status %d", res.StatusCode)
 					continue
 				}
 				n, cerr := io.Copy(io.NewOffsetWriter(f, start), res.Body)
-				res.Body.Close()
+				_ = res.Body.Close()
 				if cerr != nil {
 					lastErr = cerr
 					continue
@@ -180,12 +169,12 @@ func sequentialDownload(ctx context.Context, f *os.File, get ChunkGetter) error 
 			continue
 		}
 		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
-			res.Body.Close()
+			_ = res.Body.Close()
 			lastErr = fmt.Errorf("status %d", res.StatusCode)
 			continue
 		}
 		_, cerr := io.Copy(io.NewOffsetWriter(f, 0), res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if cerr != nil {
 			lastErr = cerr
 			continue

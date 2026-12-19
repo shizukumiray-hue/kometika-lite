@@ -68,7 +68,7 @@ func decodeObfuscated(html string) string {
 			for _, c := range chunk.String() {
 				idx := strings.IndexRune(n, c)
 				if idx != -1 {
-					mappedStr.WriteString(fmt.Sprintf("%d", idx))
+					fmt.Fprintf(&mappedStr, "%d", idx)
 				} else {
 					mappedStr.WriteRune(c)
 				}
@@ -144,7 +144,9 @@ func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, err
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	_ = writer.WriteField("url", facebookURL)
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("gagal finalisasi multipart: %w", err)
+	}
 
 	req, err := http.NewRequest("POST", "https://snapsave.app/action.php?lang=id", body)
 	if err != nil {
@@ -163,7 +165,7 @@ func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, err
 	if err != nil {
 		return nil, fmt.Errorf("request gagal: %v", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("status code %d", res.StatusCode)

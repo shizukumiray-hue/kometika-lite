@@ -65,7 +65,7 @@ func processTikTok(ctx context.Context, client *tg.Client, lc *LoadingContext, u
 	}
 
 	if stream != nil {
-		defer stream.Close()
+		defer func() { _ = stream.Close() }()
 	}
 
 	title := data.Title
@@ -265,7 +265,7 @@ func kirimAlbumStream(ctx context.Context, client *tg.Client, peer tg.InputPeerC
 				continue
 			}
 			body, err := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if err != nil {
 				logger.Warn("Gagal baca body gambar", zap.Error(err))
 				continue

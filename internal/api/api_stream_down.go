@@ -90,7 +90,7 @@ func NewVideoClientWithTimeout(profile string, log *zap.Logger, streamTimeout ti
 
 func (vc *VideoClient) Close() {
 	if vc.httpClient != nil {
-		vc.httpClient.Close()
+		_ = vc.httpClient.Close()
 	}
 }
 
@@ -106,8 +106,10 @@ func (vc *VideoClient) doRequest(
 		return nil, nil, err
 	}
 
-	reqCtx := ctx
-	var cancel context.CancelFunc
+	var (
+		reqCtx context.Context
+		cancel context.CancelFunc
+	)
 
 	if timeout > 0 {
 		reqCtx, cancel = context.WithTimeout(ctx, timeout)
@@ -168,7 +170,7 @@ func (vc *VideoClient) GetThumbnail(ctx context.Context, imageURL string) ([]byt
 		return nil, err
 	}
 	defer cancel()
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	data, err := resp.Bytes()
 	if err != nil {
@@ -185,7 +187,7 @@ func (vc *VideoClient) GetContentType(ctx context.Context, rawURL string) (strin
 		return "", err
 	}
 	defer cancel()
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	ctype := resp.GetHeader("Content-Type")
 	if ctype == "" {

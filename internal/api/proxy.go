@@ -82,7 +82,7 @@ func fetchAndCacheProxyList(ctx context.Context) ([]cache.Proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch daftar proxy: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fetch daftar proxy: status %d", resp.StatusCode)
 	}
@@ -253,13 +253,13 @@ func OpenVideoStreamViaProxy(ctx context.Context, videoURL string) (io.ReadClose
 		}
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 			lastErr = fmt.Errorf("status HTTP %d", resp.StatusCode)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			continue
 		}
 		ct := resp.Header.Get("Content-Type")
 		if ct != "" && (strings.HasPrefix(strings.ToLower(ct), "text/") || strings.Contains(strings.ToLower(ct), "html")) {
 			lastErr = fmt.Errorf("unexpected content-type: %s", ct)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			continue
 		}
 
@@ -291,12 +291,12 @@ func (d *socksDialer) dial(ctx context.Context, network, address string) (net.Co
 
 	if d.typ == "SOCKS5" {
 		if err := socks5Connect(nc, address); err != nil {
-			nc.Close()
+			_ = nc.Close()
 			return nil, err
 		}
 	} else {
 		if err := socks4Connect(nc, address); err != nil {
-			nc.Close()
+			_ = nc.Close()
 			return nil, err
 		}
 	}
@@ -315,7 +315,7 @@ func socks5Connect(conn net.Conn, address string) error {
 	}
 
 	_ = conn.SetDeadline(time.Now().Add(proxyHandshakeLimit))
-	defer conn.SetDeadline(time.Time{})
+	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
 	// Negosiasi metode: hanya no-auth (0x00).
 	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
@@ -401,7 +401,7 @@ func socks4Connect(conn net.Conn, address string) error {
 	}
 
 	_ = conn.SetDeadline(time.Now().Add(proxyHandshakeLimit))
-	defer conn.SetDeadline(time.Time{})
+	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
 	req := []byte{0x04, 0x01}
 	var p [2]byte

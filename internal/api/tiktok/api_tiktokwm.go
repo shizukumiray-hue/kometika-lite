@@ -92,7 +92,7 @@ func FetchTikWM(videoUrl string) (*UniversalTikTokData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke TikWM gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

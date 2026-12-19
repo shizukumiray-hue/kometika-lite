@@ -38,7 +38,7 @@ func FetchInstagramFromDanzy(instaURL string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke Danzy gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -50,7 +50,7 @@ func FetchInstagramFromDanzy(instaURL string) (*UniversalInstagramData, error) {
 		return nil, fmt.Errorf("gagal parsing JSON Danzy: %v", err)
 	}
 	if !raw.Status {
-		return nil, fmt.Errorf("Danzy API mengembalikan status false")
+		return nil, fmt.Errorf("danzy API mengembalikan status false")
 	}
 
 	shortcode := extractShortcode(instaURL)

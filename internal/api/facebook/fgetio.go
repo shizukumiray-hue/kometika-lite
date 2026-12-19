@@ -38,10 +38,10 @@ func FetchFacebookFGet(videoURL string) (*FacebookUniversalVideoData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("request FGet gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("FGet HTTP error: %d", resp.StatusCode)
+		return nil, fmt.Errorf("fGet HTTP error: %d", resp.StatusCode)
 	}
 
 	// Parse HTML response

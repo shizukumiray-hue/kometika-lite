@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const systemInfoTimeout = 5 * time.Second
-
 type SystemInfo struct {
 	OS          string
 	Platform    string
@@ -146,42 +144,42 @@ func FormatSystemInfoText(info *SystemInfo) string {
 	sb.WriteString("━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	sb.WriteString("⚙️ <b>System Info</b>\n")
-	sb.WriteString(fmt.Sprintf("├ <b>OS:</b> <code>%s (%s)</code>\n", info.OS, info.Platform))
-	sb.WriteString(fmt.Sprintf("├ <b>Go:</b> <code>%s</code>\n", info.Kernel))
-	sb.WriteString(fmt.Sprintf("└ <b>Uptime:</b> <code>%s</code>\n\n", FormatUptime(info.Uptime)))
+	fmt.Fprintf(&sb, "├ <b>OS:</b> <code>%s (%s)</code>\n", info.OS, info.Platform)
+	fmt.Fprintf(&sb, "├ <b>Go:</b> <code>%s</code>\n", info.Kernel)
+	fmt.Fprintf(&sb, "└ <b>Uptime:</b> <code>%s</code>\n\n", FormatUptime(info.Uptime))
 
 	sb.WriteString("🎛 <b>Hardware & Runtime</b>\n")
 	if info.CPUModel != "" {
-		sb.WriteString(fmt.Sprintf("├ <b>CPU:</b> <code>%s (%d Cores)</code>\n", info.CPUModel, info.CPUCores))
+		fmt.Fprintf(&sb, "├ <b>CPU:</b> <code>%s (%d Cores)</code>\n", info.CPUModel, info.CPUCores)
 	} else if info.CPUCores > 0 {
-		sb.WriteString(fmt.Sprintf("├ <b>CPU Cores:</b> <code>%d Cores</code>\n", info.CPUCores))
+		fmt.Fprintf(&sb, "├ <b>CPU Cores:</b> <code>%d Cores</code>\n", info.CPUCores)
 	}
 	if info.CPUTemp != "" {
-		sb.WriteString(fmt.Sprintf("├ <b>CPU Temp:</b> <code>%s</code>\n", info.CPUTemp))
+		fmt.Fprintf(&sb, "├ <b>CPU Temp:</b> <code>%s</code>\n", info.CPUTemp)
 	}
-	sb.WriteString(fmt.Sprintf("├ <b>Goroutines:</b> <code>%d</code>\n", info.Goroutines))
-	sb.WriteString(fmt.Sprintf("├ <b>Alloc:</b> <code>%.2f MB</code>\n", info.MemAllocMB))
-	sb.WriteString(fmt.Sprintf("├ <b>Sys Mem:</b> <code>%.2f MB</code>\n", info.MemSysMB))
-	sb.WriteString(fmt.Sprintf("└ <b>GC Runs:</b> <code>%d</code>\n\n", info.NumGC))
+	fmt.Fprintf(&sb, "├ <b>Goroutines:</b> <code>%d</code>\n", info.Goroutines)
+	fmt.Fprintf(&sb, "├ <b>Alloc:</b> <code>%.2f MB</code>\n", info.MemAllocMB)
+	fmt.Fprintf(&sb, "├ <b>Sys Mem:</b> <code>%.2f MB</code>\n", info.MemSysMB)
+	fmt.Fprintf(&sb, "└ <b>GC Runs:</b> <code>%d</code>\n\n", info.NumGC)
 
 	if info.RAMTotalGB > 0 || info.DiskTotalGB > 0 {
 		sb.WriteString("🧠 <b>Storage & Memory</b>\n")
 		if info.RAMTotalGB > 0 {
-			sb.WriteString(fmt.Sprintf("├ <b>RAM:</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n", info.RAMUsedGB, info.RAMTotalGB, info.RAMPercent))
+			fmt.Fprintf(&sb, "├ <b>RAM:</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n", info.RAMUsedGB, info.RAMTotalGB, info.RAMPercent)
 			if info.SwapTotalGB > 0 {
-				sb.WriteString(fmt.Sprintf("├ <b>Swap:</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n", info.SwapUsedGB, info.SwapTotalGB, info.SwapPercent))
+				fmt.Fprintf(&sb, "├ <b>Swap:</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n", info.SwapUsedGB, info.SwapTotalGB, info.SwapPercent)
 			}
 		}
 		if info.DiskTotalGB > 0 {
-			sb.WriteString(fmt.Sprintf("└ <b>Disk (/):</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n\n", info.DiskUsedGB, info.DiskTotalGB, info.DiskPercent))
+			fmt.Fprintf(&sb, "└ <b>Disk (/):</b> <code>%.2f GB / %.2f GB (%.1f%%)</code>\n\n", info.DiskUsedGB, info.DiskTotalGB, info.DiskPercent)
 		} else {
 			sb.WriteString("\n")
 		}
 	}
 
 	sb.WriteString("🌐 <b>Network</b>\n")
-	sb.WriteString(fmt.Sprintf("├ <b>IP Local:</b> <code>%s</code>\n", info.LocalIP))
-	sb.WriteString(fmt.Sprintf("└ <b>IP Publik:</b> <code>%s</code>", info.PublicIP))
+	fmt.Fprintf(&sb, "├ <b>IP Local:</b> <code>%s</code>\n", info.LocalIP)
+	fmt.Fprintf(&sb, "└ <b>IP Publik:</b> <code>%s</code>", info.PublicIP)
 
 	return sb.String()
 }

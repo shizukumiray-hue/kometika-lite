@@ -94,7 +94,7 @@ func getClient() (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return client, nil
 }
@@ -129,7 +129,7 @@ func fetchFiles(client *http.Client, teraboxURL string) (*downloadResponse, erro
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

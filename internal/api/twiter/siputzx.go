@@ -82,7 +82,7 @@ func ScrapeTwitter(ctx context.Context, tweetURL string) (*TwitterUniversalData,
 	if err != nil {
 		return nil, fmt.Errorf("gagal panggil API Siputzx: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)

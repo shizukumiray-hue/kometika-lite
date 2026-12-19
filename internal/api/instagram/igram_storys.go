@@ -63,7 +63,7 @@ func fetchIGramStory(targetURL string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -127,7 +127,7 @@ func buildIGramStoryPayload(targetURL string) (io.Reader, error) {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
-	enc.Encode(final)
+	_ = enc.Encode(final)
 	return bytes.NewReader(bytes.TrimSpace(out.Bytes())), nil
 }
 

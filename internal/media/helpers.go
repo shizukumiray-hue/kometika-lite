@@ -28,7 +28,7 @@ func (m *MediaSender) SendSmartMedia(
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengambil stream: %w", err)
 	}
-	defer rawStream.Close()
+	defer func() { _ = rawStream.Close() }()
 
 	info, fullStream, err := api.DetectAndClassifyStream(rawStream)
 	if err != nil {

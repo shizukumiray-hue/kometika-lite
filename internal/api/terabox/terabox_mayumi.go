@@ -97,7 +97,7 @@ func teraboxExtractSurl(inputURL string, client *http.Client) string {
 	if err != nil {
 		return ""
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	finalURL := res.Request.URL.String()
 	re := regexp.MustCompile(`(?:surl=|/)([a-zA-Z0-9\-_]+)$`)
 	match := re.FindStringSubmatch(finalURL)
@@ -179,7 +179,7 @@ func teraboxGenerateStreamURL(dlinkURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -240,7 +240,7 @@ func teraboxGetInfoRaw(client *http.Client, surl string, path string) (string, e
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, _ := io.ReadAll(res.Body)
 	return string(body), nil
 }
@@ -264,7 +264,7 @@ func teraboxResolveDlink(client *http.Client, dlink string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	// Kalau Terabox merespon 302, ambil URL asli dari header Location
 	if res.StatusCode == 302 || res.StatusCode == 301 {

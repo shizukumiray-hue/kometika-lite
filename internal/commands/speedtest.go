@@ -96,20 +96,20 @@ func formatSpeedTestTelegram(result *SpeedTestResult) string {
 	sb.WriteString("━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	sb.WriteString("📡 <b>Server</b>\n")
-	sb.WriteString(fmt.Sprintf("└ <code>%s</code>\n", result.ServerName))
+	fmt.Fprintf(&sb, "└ <code>%s</code>\n", result.ServerName)
 	if result.ServerCountry != "" {
-		sb.WriteString(fmt.Sprintf("   🌍 <code>%s</code>\n", result.ServerCountry))
+		fmt.Fprintf(&sb, "   🌍 <code>%s</code>\n", result.ServerCountry)
 	}
 	sb.WriteString("\n")
 
 	sb.WriteString("⏱️ <b>Latency</b>\n")
-	sb.WriteString(fmt.Sprintf("└ <code>%s</code>\n\n", result.Latency))
+	fmt.Fprintf(&sb, "└ <code>%s</code>\n\n", result.Latency)
 
 	sb.WriteString("📥 <b>Download</b>\n")
-	sb.WriteString(fmt.Sprintf("└ <code>%.2f Mbps</code>\n\n", result.DownloadMbps))
+	fmt.Fprintf(&sb, "└ <code>%.2f Mbps</code>\n\n", result.DownloadMbps)
 
 	sb.WriteString("📤 <b>Upload</b>\n")
-	sb.WriteString(fmt.Sprintf("└ <code>%.2f Mbps</code>\n\n", result.UploadMbps))
+	fmt.Fprintf(&sb, "└ <code>%.2f Mbps</code>\n\n", result.UploadMbps)
 
 	return sb.String()
 }

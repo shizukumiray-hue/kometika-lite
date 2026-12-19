@@ -42,7 +42,7 @@ func FetchPuruboyTikTok(videoUrl string) (*UniversalTikTokData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("koneksi API gagal: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var base puruboyBaseResponse
 	if err := json.NewDecoder(resp.Body).Decode(&base); err != nil {

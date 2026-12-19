@@ -261,7 +261,7 @@ func processGuestTikTok(ctx context.Context, client *tg.Client, inlineMsgID tg.I
 		return err
 	}
 	if stream != nil {
-		defer stream.Close()
+		defer func() { _ = stream.Close() }()
 	}
 	if data.VideoURL == "" {
 		return fmt.Errorf("tidak ada video URL")
@@ -468,7 +468,7 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, me
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	limitedStream := io.LimitReader(stream, maxGuestVideoSize)
 
@@ -593,7 +593,7 @@ func uploadImageToCache(ctx context.Context, client *tg.Client, chatID int64, im
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	limitedStream := io.LimitReader(stream, maxGuestImageSize)
 	body, err := io.ReadAll(limitedStream)

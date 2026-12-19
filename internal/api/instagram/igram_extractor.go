@@ -53,7 +53,7 @@ func fetchIGram(targetURL, shortcode string) (*UniversalInstagramData, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -155,7 +155,7 @@ func getIGramServerTime() int64 {
 	if err != nil {
 		return time.Now().UnixMilli()
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		Msec float64 `json:"msec"`
