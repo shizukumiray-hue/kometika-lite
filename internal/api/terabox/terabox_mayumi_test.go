@@ -18,7 +18,12 @@ func TestTeraboxMayumiComponents(t *testing.T) {
 	}
 
 	// Server lokal menggantikan terabox.com supaya test tidak bergantung jaringan.
+	// Hanya /short yang di-redirect; path target harus balik 200 agar tidak loop.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/s/1a2b3c4d5e" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		http.Redirect(w, r, "/s/1a2b3c4d5e", http.StatusFound)
 	}))
 	defer srv.Close()
