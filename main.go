@@ -357,7 +357,7 @@ func main() {
 
 	initLogger()
 	cleanupTmpFiles()
-	defer logger.Sync()
+	defer func() { _ = logger.Sync() }()
 	db.InitDB("kometika_bot.db")
 	defer func() { _ = db.DB.Close() }()
 
@@ -648,7 +648,7 @@ func handleCallbackQuery(ctx context.Context, tgClient *tg.Client, query *tg.Upd
 	stream, _, err := api.GetAudioStream(bgCtx, audioURL)
 	if err != nil {
 		logger.Error("Gagal download audio", zap.Error(err))
-		media.SendTextMessage(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
+		_ = media.SendTextMessage(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
 		return nil
 	}
 	defer func() { _ = stream.Close() }()

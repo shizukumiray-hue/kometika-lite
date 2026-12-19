@@ -350,7 +350,7 @@ func fetchAndShowTerabox(ctx context.Context, client *tg.Client, peer tg.InputPe
 	zap.L().Info("Berhasil fetch Terabox", zap.Int("total_files", len(files)))
 
 	if loadingMsgID != 0 {
-		deleteGroupMessage(ctx, client, peer, loadingMsgID)
+		_ = deleteGroupMessage(ctx, client, peer, loadingMsgID)
 	}
 
 	reqID := generateShortID()
@@ -394,10 +394,10 @@ func fetchAndShowTerabox(ctx context.Context, client *tg.Client, peer tg.InputPe
 			}
 			ctxBg := context.Background()
 			if sess.MenuMsgID != 0 {
-				deleteGroupMessage(ctxBg, client, sess.Peer, sess.MenuMsgID)
+				_ = deleteGroupMessage(ctxBg, client, sess.Peer, sess.MenuMsgID)
 			}
 			if sess.ActionMsgID != 0 {
-				deleteGroupMessage(ctxBg, client, sess.Peer, sess.ActionMsgID)
+				_ = deleteGroupMessage(ctxBg, client, sess.Peer, sess.ActionMsgID)
 			}
 			zap.L().Info("Tombol menu/action Terabox dihapus otomatis (30 menit)", zap.String("reqID", reqID))
 		})
