@@ -18,7 +18,6 @@ import (
 
 	"kometika-lite/internal/api"
 	"kometika-lite/internal/api/terabox"
-	"kometika-lite/internal/assets"
 	"kometika-lite/internal/config"
 	"kometika-lite/internal/media"
 
@@ -518,7 +517,20 @@ func buildActionMarkup(reqID string, index int, hasStream bool) *tg.ReplyInlineM
 }
 
 // --- Callback handler ---
+// teraboxLogger menonaktifkan log khusus alur Terabox bila TERABOX_LOG=off.
+// Log dari modul lain tetap berjalan normal.
+func teraboxLogger(logger *zap.Logger) *zap.Logger {
+	if logger == nil {
+		return zap.NewNop()
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("TERABOX_LOG")), "off") {
+		return zap.NewNop()
+	}
+	return logger
+}
+
 func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.InputPeerClass, msgID int, update *tg.UpdateBotCallbackQuery, logger *zap.Logger) error {
+	logger = teraboxLogger(logger)
 	if len(update.Data) == 0 {
 		return nil
 	}
@@ -604,7 +616,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 		// user tetap bisa unduh/stream per file lewat menu yang masih terbuka.
 		if totalSize := sumFileSizes(sess.Files); totalSize > zipBatchMaxSize {
 			msg := fmt.Sprintf("⚠️ <b>Total ukuran terlalu besar untuk ZIP.</b>\n\n📦 Total: %s\n🚫 Batas ZIP: 1.9 GB\n\nPilih file satu per satu lewat menu di bawah untuk unduh/stream.", terabox.FormatBytes(totalSize))
-			_ = media.SendHTML(ctx, client, peer, msg)
+			sendAutoDeleteHTML(ctx, client, peer, msg)
 			media.AnswerCallback(ctx, client, update.QueryID, "Terlalu besar untuk ZIP, pilih per file", false)
 			return nil
 		}
@@ -700,7 +712,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 	if action == "stream" {
 		media.AnswerCallback(ctx, client, update.QueryID, "", false)
 		if fileTarget.StreamURL == "" {
-			_ = media.SendHTML(ctx, client, peer, "❌ Tidak ada URL stream untuk file ini.")
+			sendAutoDeleteHTML(ctx, client, peer, "❌ Tidak ada URL stream untuk file ini.")
 			return nil
 		}
 		shortURL, err := api.ShortenWithFallback(fileTarget.StreamURL)
@@ -732,7 +744,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 		}
 
 		if downloadURL == "" {
-			_ = media.SendHTML(ctx, client, peer, "❌ Download URL tidak tersedia untuk file ini.")
+			sendAutoDeleteHTML(ctx, client, peer, "❌ Download URL tidak tersedia untuk file ini.")
 			return nil
 		}
 
@@ -786,7 +798,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 	tmp, err := os.CreateTemp("", "terabox_*_"+safe)
 	if err != nil {
 		logger.Error("Gagal membuat file sementara Terabox", zap.Error(err))
-		_ = media.SendHTML(ctx, client, peer, "❌ Gagal menyiapkan penyimpanan sementara.")
+		sendAutoDeleteHTML(ctx, client, peer, "❌ Gagal menyiapkan penyimpanan sementara.")
 		return
 	}
 	tmpPath := tmp.Name()
@@ -799,7 +811,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 	get := newTeraboxChunkGetter(ctx, downloadURL, sizeBytes)
 	if err := api.ParallelDownload(ctx, tmp, sizeBytes, 4, get); err != nil {
 		logger.Error("Gagal unduh paralel file Terabox", zap.Error(err), zap.String("url", downloadURL))
-		_ = media.SendHTML(ctx, client, peer, "❌ Gagal mengunduh file.")
+		sendAutoDeleteHTML(ctx, client, peer, "❌ Gagal mengunduh file.")
 		return
 	}
 	logger.Info("Selesai mengunduh file (paralel)", zap.String("filename", fileTarget.FileName))
@@ -810,7 +822,7 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		logger.Error("Gagal reset posisi file", zap.Error(err))
-		_ = media.SendHTML(ctx, client, peer, "❌ Gagal mengirim file.")
+		sendAutoDeleteHTML(ctx, client, peer, "❌ Gagal mengirim file.")
 		return
 	}
 
@@ -849,32 +861,17 @@ func processSingleTeraboxDownload(client *tg.Client, peer tg.InputPeerClass, fil
 		}
 	}
 
-	var thumbFile tg.InputFileClass
-	if fileTarget.Thumbnail != "" {
-		thumbData, err := api.GetThumbnail(ctx, fileTarget.Thumbnail)
-		if err == nil && len(thumbData) > 0 {
-			upThumb := uploader.NewUploader(client)
-			thumbFile, _ = upThumb.FromBytes(ctx, "thumb_terabox.jpg", thumbData)
-		}
-	}
+	mediaSender := media.NewMediaSender(client)
+	thumbFile := mediaSender.PrepareThumbnail(ctx, fileTarget.Thumbnail)
 
 	captionPlain := fmt.Sprintf("📄 %s\n\n@Kometika_bot", fileTarget.FileName)
-	mediaSender := media.NewMediaSender(client)
-
-	// PERBAIKAN: Kalau file video dan thumbnail custom tidak ada/gagal
-	// diunduh, pakai thumbnail default embedded supaya tetap ada preview.
-	if info.Category == api.ContentVideo && thumbFile == nil {
-		if t, uErr := mediaSender.UploadThumbnail(ctx, assets.DefaultThumbnail); uErr == nil && t != nil {
-			thumbFile = t
-		}
-	}
 
 	_, err = mediaSender.SendDynamicStream(
 		ctx, peer, fullStream, info, fileTarget.FileName, media.PlainCaption(captionPlain), nil, nil, thumbFile,
 	)
 	if err != nil {
 		logger.Error("Gagal mengirim file ke Telegram", zap.Error(err), zap.String("filename", fileTarget.FileName))
-		_ = media.SendHTML(ctx, client, peer, "❌ Gagal mengirim file.")
+		sendAutoDeleteHTML(ctx, client, peer, "❌ Gagal mengirim file.")
 	} else {
 		logger.Info("File single berhasil dikirim ke Telegram", zap.String("filename", fileTarget.FileName))
 	}

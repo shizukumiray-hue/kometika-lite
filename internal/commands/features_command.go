@@ -95,7 +95,8 @@ func HandleFeatureOnCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 	msgSender := message.NewSender(client).To(peer).Reply(msg.ID)
 
 	if len(args) < 1 {
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Penggunaan:</b> /on &lt;nama_fitur&gt;\nContoh: <code>/on tiktok</code> atau <code>/on tt</code>"))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Penggunaan:</b> /on &lt;nama_fitur&gt;\nContoh: <code>/on tiktok</code> atau <code>/on tt</code>"))
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
@@ -103,7 +104,8 @@ func HandleFeatureOnCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 	fm := config.GetFeatureManager()
 
 	if !slices.Contains(validFeatures, feature) {
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> tidak ditemukan.\nFitur yang tersedia: <code>%s</code>", feature, strings.Join(validFeatures, ", "))))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> tidak ditemukan.\nFitur yang tersedia: <code>%s</code>", feature, strings.Join(validFeatures, ", "))))
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
@@ -121,7 +123,8 @@ func HandleFeatureOffCommand(ctx context.Context, client *tg.Client, msg *tg.Mes
 	msgSender := message.NewSender(client).To(peer).Reply(msg.ID)
 
 	if len(args) < 1 {
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Penggunaan:</b> /off &lt;nama_fitur&gt;\nContoh: <code>/off tiktok</code> atau <code>/off tt</code>"))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Penggunaan:</b> /off &lt;nama_fitur&gt;\nContoh: <code>/off tiktok</code> atau <code>/off tt</code>"))
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
@@ -129,7 +132,8 @@ func HandleFeatureOffCommand(ctx context.Context, client *tg.Client, msg *tg.Mes
 	fm := config.GetFeatureManager()
 
 	if !slices.Contains(validFeatures, feature) {
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> tidak ditemukan.\nFitur yang tersedia: <code>%s</code>", feature, strings.Join(validFeatures, ", "))))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, fmt.Sprintf("❌ Fitur <b>%s</b> tidak ditemukan.\nFitur yang tersedia: <code>%s</code>", feature, strings.Join(validFeatures, ", "))))
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 

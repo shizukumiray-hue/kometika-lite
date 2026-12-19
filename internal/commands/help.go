@@ -38,6 +38,7 @@ const helpText = `<b>🛠 Panduan Penggunaan Kometika Lite Bot</b>
 • <code>/on [fitur]</code> / <code>/off [fitur]</code> - Aktifkan/Nonaktifkan fitur (Owner only)
 • <code>/guestmode [on|off|toggle|status]</code> - Pengaturan Guest Mode (Owner only)
 • <code>/getlog</code> - Unduh log server bot (Owner DM only)
+• <code>/menu</code> - Daftar lengkap semua fitur (Owner only)
 
 💡 <i><b>Catatan:</b> Di Private Chat, cukup kirim link secara langsung.</i>
 `

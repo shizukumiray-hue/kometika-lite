@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // teraboxFile untuk parsing respons Netlify
@@ -101,12 +102,12 @@ func FetchTeraboxAPI2(teraboxURL string) ([]TeraboxUniversalData, error) {
 
 // FetchTeraboxWithFallback mencoba API cadangan dan mengembalikan []TeraboxUniversalData
 func FetchTeraboxWithFallback(teraboxURL string) ([]TeraboxUniversalData, error) {
-	slog.Info("Mencoba API Terabox", "api", "Netlify")
+	logInfo("Mencoba API Terabox", zap.String("api", "Netlify"))
 	data, err := FetchTeraboxAPI2(teraboxURL)
 	if err == nil && len(data) > 0 {
-		slog.Info("API Terabox berhasil!", "api", "Netlify", "total_files", len(data))
+		logInfo("API Terabox berhasil!", zap.String("api", "Netlify"), zap.Int("total_files", len(data)))
 		return data, nil
 	}
-	slog.Warn("API Terabox gagal", "api", "Netlify", "error", err)
+	logWarn("API Terabox gagal", zap.String("api", "Netlify"), zap.Error(err))
 	return nil, fmt.Errorf("semua API Terabox gagal: %v", err)
 }

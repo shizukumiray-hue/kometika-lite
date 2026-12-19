@@ -14,7 +14,6 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/gotd/td/telegram/message/markup"
-	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"go.uber.org/zap"
@@ -120,17 +119,10 @@ func processTikTok(ctx context.Context, client *tg.Client, lc *LoadingContext, u
 		fullStream = stream
 	}
 
-	// Persiapan thumbnail
-	var thumbFile tg.InputFileClass
-	if data.CoverURL != "" {
-		thumbBytes, err := api.GetThumbnail(ctx, data.CoverURL)
-		if err == nil && len(thumbBytes) > 0 {
-			up := uploader.NewUploader(client).WithThreads(1)
-			thumbFile, _ = up.FromBytes(ctx, "thumb.jpg", thumbBytes)
-		}
-		if thumbFile == nil {
-			logger.Warn("Gagal upload thumbnail, video akan dikirim tanpa thumbnail")
-		}
+	// Persiapan thumbnail (dinormalisasi ke JPEG kecil oleh MediaSender)
+	thumbFile := mediaSender.PrepareThumbnail(ctx, data.CoverURL)
+	if thumbFile == nil && data.CoverURL != "" {
+		logger.Warn("Gagal siapkan thumbnail, video memakai thumbnail default")
 	}
 
 	var replyMarkup tg.ReplyMarkupClass

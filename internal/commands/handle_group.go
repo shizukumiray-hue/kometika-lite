@@ -148,8 +148,17 @@ func sendGroupText(ctx context.Context, client *tg.Client, peer tg.InputPeerClas
 		req.SetReplyTo(replyTo)
 	}
 
-	_, err = client.MessagesSendMessage(ctx, req)
-	return err
+	updates, err := client.MessagesSendMessage(ctx, req)
+	if err != nil {
+		return err
+	}
+	// Notifikasi error/peringatan dihapus otomatis agar chat bersih.
+	if isTransientNotice(text) {
+		if msgID, idErr := media.ExtractMessageID(updates); idErr == nil {
+			scheduleDelete(client, peer, msgID)
+		}
+	}
+	return nil
 }
 
 func HandleGroupDL(ctx context.Context, client *tg.Client, msg *tg.Message, entities tg.Entities, url string, logger *zap.Logger) error {

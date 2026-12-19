@@ -60,6 +60,8 @@ func (r *CommandRouter) RouteCommand(ctx context.Context, msg *tg.Message, entit
 		return r.handleGuestMode(ctx, msg, entities, user, args)
 	case "help":
 		return r.handleHelp(ctx, msg, entities, user)
+	case "menu":
+		return r.handleMenu(ctx, msg, entities, user)
 	default:
 		return nil
 	}
@@ -84,8 +86,7 @@ func (r *CommandRouter) handleGoroutine(ctx context.Context, msg *tg.Message, en
 	if _, isPrivate := msg.PeerID.(*tg.PeerUser); !isPrivate {
 		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
 		if peer != nil {
-			sender := message.NewSender(r.client)
-			_, _ = sender.To(peer).Reply(msg.ID).Text(ctx, "❌ Command ini hanya dapat digunakan di Private Chat (DM) dengan bot.")
+			replyAutoDelete(ctx, r.client, peer, msg.ID, "❌ Command ini hanya dapat digunakan di Private Chat (DM) dengan bot.")
 		}
 		return nil
 	}
@@ -106,8 +107,7 @@ func (r *CommandRouter) handleUptime(ctx context.Context, msg *tg.Message, entit
 	if user == nil || user.ID != r.rootID {
 		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
 		if peer != nil {
-			sender := message.NewSender(r.client)
-			_, _ = sender.To(peer).Reply(msg.ID).Text(ctx, "❌ Akses Ditolak.\nHanya Root Admin yang diizinkan menggunakan fitur pemantauan server.")
+			replyAutoDelete(ctx, r.client, peer, msg.ID, "❌ Akses Ditolak.\nHanya Root Admin yang diizinkan menggunakan fitur pemantauan server.")
 			return nil
 		}
 	}
@@ -147,8 +147,7 @@ func (r *CommandRouter) handleOn(ctx context.Context, msg *tg.Message, entities 
 	if user == nil || user.ID != r.rootID {
 		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
 		if peer != nil {
-			sender := message.NewSender(r.client)
-			_, _ = sender.To(peer).Reply(msg.ID).Text(ctx, "❌ Hanya owner yang dapat menggunakan command ini.")
+			replyAutoDelete(ctx, r.client, peer, msg.ID, "❌ Hanya owner yang dapat menggunakan command ini.")
 		}
 		return nil
 	}
@@ -159,8 +158,7 @@ func (r *CommandRouter) handleOff(ctx context.Context, msg *tg.Message, entities
 	if user == nil || user.ID != r.rootID {
 		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
 		if peer != nil {
-			sender := message.NewSender(r.client)
-			_, _ = sender.To(peer).Reply(msg.ID).Text(ctx, "❌ Hanya owner yang dapat menggunakan command ini.")
+			replyAutoDelete(ctx, r.client, peer, msg.ID, "❌ Hanya owner yang dapat menggunakan command ini.")
 		}
 		return nil
 	}
@@ -171,8 +169,7 @@ func (r *CommandRouter) handleGetID(ctx context.Context, msg *tg.Message, entiti
 	if user == nil || user.ID != r.rootID {
 		peer, _ := GetPeerFromMessage(ctx, r.client, msg, entities)
 		if peer != nil {
-			sender := message.NewSender(r.client)
-			_, _ = sender.To(peer).Reply(msg.ID).Text(ctx, "❌ Akses Ditolak.\nHanya Root Admin yang diizinkan menggunakan fitur ini.")
+			replyAutoDelete(ctx, r.client, peer, msg.ID, "❌ Akses Ditolak.\nHanya Root Admin yang diizinkan menggunakan fitur ini.")
 		}
 		return nil
 	}
@@ -249,6 +246,10 @@ func (r *CommandRouter) handleGetLog(ctx context.Context, msg *tg.Message, entit
 
 func (r *CommandRouter) handleHelp(ctx context.Context, msg *tg.Message, entities tg.Entities, user *tg.User) error {
 	return HandleHelpCommand(ctx, r.client, msg, entities, user, r.logger)
+}
+
+func (r *CommandRouter) handleMenu(ctx context.Context, msg *tg.Message, entities tg.Entities, user *tg.User) error {
+	return HandleAdminMenuCommand(ctx, r.client, msg, entities, user, r.rootID, r.logger)
 }
 
 func (r *CommandRouter) handleGuestMode(ctx context.Context, msg *tg.Message, entities tg.Entities, user *tg.User, args []string) error {

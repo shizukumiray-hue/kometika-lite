@@ -19,11 +19,9 @@ var (
 )
 
 func init() {
-	// Default zap logger jika belum di-set
-	l, err := zap.NewProduction()
-	if err == nil {
-		loggerPtr = l
-	}
+	// Default: tidak mencetak ke terminal. main menginjeksi logger file
+	// lewat SetLogger; bila belum, log dibuang (Nop).
+	loggerPtr = zap.NewNop()
 }
 
 func SetLogger(l *zap.Logger) {

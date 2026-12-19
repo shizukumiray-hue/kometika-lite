@@ -82,13 +82,15 @@ func HandleMediaFire(ctx context.Context, client *tg.Client, msg *tg.Message, en
 	if err != nil {
 		logger.Warn("Gagal fetch MediaFire", zap.Error(err))
 		log.LogWarn(ctx, "MediaFireFetch", err.Error(), "url="+url)
-		_, _ = msgSender.To(peer).Text(ctx, "❌ Gagal mengambil data dari MediaFire.")
+		updates, _ := msgSender.To(peer).Text(ctx, "❌ Gagal mengambil data dari MediaFire.")
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
 	if data.DirectLink == "" {
 		log.LogWarn(ctx, "MediaFireNoDirectLink", "Direct link not found", "url="+url)
-		_, _ = msgSender.To(peer).Text(ctx, "❌ Tidak ditemukan tautan unduhan.")
+		updates, _ := msgSender.To(peer).Text(ctx, "❌ Tidak ditemukan tautan unduhan.")
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
@@ -96,7 +98,8 @@ func HandleMediaFire(ctx context.Context, client *tg.Client, msg *tg.Message, en
 	if err != nil {
 		logger.Error("Gagal kirim file MediaFire", zap.Error(err))
 		log.LogError(ctx, "MediaFireSendFile", err, "url="+url, "id="+data.ID)
-		_, _ = msgSender.To(peer).Text(ctx, "❌ Gagal mengirim file.")
+		updates, _ := msgSender.To(peer).Text(ctx, "❌ Gagal mengirim file.")
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 

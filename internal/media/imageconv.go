@@ -23,6 +23,9 @@ const (
 	telegramPhotoMaxBytes = 9 * 1024 * 1024 // aman di bawah 10 MB
 	telegramPhotoMaxSide  = 2560            // aman untuk photo Telegram
 	telegramMaxAspect     = 20.0
+
+	// telegramThumbMaxSide adalah batas aman dimensi thumbnail dokumen Telegram.
+	telegramThumbMaxSide = 320
 )
 
 // ProcessAndValidateImage mengambil stream mentah, mendeteksi MIME,
@@ -126,6 +129,30 @@ func ProcessAndValidateImageBytes(body io.Reader, logger *zap.Logger) ([]byte, e
 	)
 
 	return out, nil
+}
+
+// ProcessThumbnailBytes menyiapkan thumbnail dokumen Telegram: decode gambar,
+// resize ke maksimal 320px, lalu encode ulang sebagai JPEG.
+// Cover dari CDN bisa berupa WebP/PNG atau beresolusi besar, sedangkan
+// thumbnail Telegram harus JPEG berukuran kecil agar diterima server.
+func ProcessThumbnailBytes(body io.Reader) ([]byte, error) {
+	safe, err := ProcessAndValidateImageBytes(body, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	img, err := jpeg.Decode(bytes.NewReader(safe))
+	if err != nil {
+		return nil, fmt.Errorf("gagal decode JPEG thumbnail: %w", err)
+	}
+
+	img = resizeMax(img, telegramThumbMaxSide)
+
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, fmt.Errorf("gagal encode thumbnail: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
 func encodeTelegramSafeJPEG(img image.Image) ([]byte, error) {

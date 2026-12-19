@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kometika-lite/internal/api"
+	"kometika-lite/internal/api/terabox"
 	"kometika-lite/internal/cache"
 	"kometika-lite/internal/commands"
 	"kometika-lite/internal/config"
@@ -23,7 +24,6 @@ import (
 
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
-	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"github.com/joho/godotenv"
@@ -53,7 +53,17 @@ func initLogger() {
 	encoderCfg.EncodeTime = zapcore.ISO8601TimeEncoder
 	encoder := zapcore.NewJSONEncoder(encoderCfg)
 
-	core := zapcore.NewCore(encoder, writeSyncer, zapcore.DebugLevel)
+	// Level log bisa diatur lewat .env: debug|info|warn|error.
+	// Default debug agar perilaku lama tidak berubah.
+	level := zapcore.DebugLevel
+	if raw := strings.TrimSpace(os.Getenv("LOG_LEVEL")); raw != "" {
+		if parsed, err := zapcore.ParseLevel(raw); err == nil {
+			level = parsed
+		}
+		// Typo di .env tidak boleh menggagalkan startup: pakai level default.
+	}
+
+	core := zapcore.NewCore(encoder, writeSyncer, level)
 	logger = zap.New(core)
 	zap.ReplaceGlobals(logger)
 }
@@ -313,7 +323,7 @@ func handleCommand(ctx context.Context, tgClient *tg.Client, msg *tg.Message, en
 
 	router := commands.NewCommandRouter(tgClient, rootID, botUsername, logger)
 
-	needsAsync := []string{"dl", "start", "fiture", "features", "liststatus", "status", "on", "off", "help", "getlog", "guestmode", "guest", "speedtest", "testspeed", "uptime"}
+	needsAsync := []string{"dl", "start", "fiture", "features", "liststatus", "status", "on", "off", "help", "menu", "getlog", "guestmode", "guest", "speedtest", "testspeed", "uptime"}
 	for _, asyncCmd := range needsAsync {
 		if cmd == asyncCmd {
 			enqueueJob(func() {
@@ -356,6 +366,13 @@ func main() {
 	loadConfig()
 
 	initLogger()
+	// Arahkan log paket Terabox ke file. Tanpa injeksi ini paket tersebut
+	// memakai logger default yang mencetak ke stderr (terminal).
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("TERABOX_LOG")), "off") {
+		terabox.SetLogger(zap.NewNop())
+	} else {
+		terabox.SetLogger(logger)
+	}
 	cleanupTmpFiles()
 	defer func() { _ = logger.Sync() }()
 	db.InitDB("kometika_bot.db")
@@ -461,12 +478,12 @@ func main() {
 			}
 		}
 
-		// Inisialisasi Cache Group untuk Guest Mode (per chat ID untuk multi-grup)
+		// Inisialisasi cache peer untuk upload media Guest Mode.
 		chatID, cachePeer, err := getCachePeerFromEnv()
 		if err != nil {
-			logger.Warn("Cache group tidak diset, guest mode akan fallback ke Saved Messages", zap.Error(err))
+			logger.Warn("Cache group tidak diset: upload media guest mode tidak akan berjalan", zap.Error(err))
 		} else {
-			commands.InitGuestMode(chatID, cachePeer)
+			commands.InitGuestMode(cachePeer)
 			logger.Info("Cache group untuk Guest Mode berhasil diinisialisasi", zap.Int64("chat_id", chatID))
 		}
 
@@ -648,12 +665,11 @@ func handleCallbackQuery(ctx context.Context, tgClient *tg.Client, query *tg.Upd
 	stream, _, err := api.GetAudioStream(bgCtx, audioURL)
 	if err != nil {
 		logger.Error("Gagal download audio", zap.Error(err))
-		_ = media.SendTextMessage(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
+		commands.SendAutoDeleteText(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
 		return nil
 	}
 	defer func() { _ = stream.Close() }()
 	mediaSender := media.NewMediaSender(tgClient)
-	msgSender := message.NewSender(tgClient)
 
 	filename := fmt.Sprintf("%s.mp3", videoID)
 	caption := fmt.Sprintf("🎵 %s - %s", musicName, title)
@@ -667,7 +683,7 @@ func handleCallbackQuery(ctx context.Context, tgClient *tg.Client, query *tg.Upd
 	err = mediaSender.SendAudioStream(bgCtx, peer, stream, filename, title, musicName, caption, nil, replyTo)
 	if err != nil {
 		logger.Error("Gagal kirim audio", zap.Error(err))
-		_, _ = msgSender.To(peer).Text(ctx, "❌ Gagal mengunduh audio.")
+		commands.SendAutoDeleteText(ctx, tgClient, peer, "❌ Gagal mengunduh audio.")
 		return nil
 	}
 

@@ -405,9 +405,7 @@ func uploadInstagramVideoThumb(
 		}
 	}
 
-	up := uploader.NewUploader(client).WithThreads(1)
-
-	thumbFile, err := up.FromBytes(ctx, "thumb.jpg", thumbBytes)
+	thumbFile, err := media.NewMediaSender(client).UploadThumbnail(ctx, thumbBytes)
 	if err != nil {
 		logger.Warn("Gagal upload thumbnail Instagram", zap.Error(err))
 		log.LogWarn(

@@ -96,7 +96,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		if isGroup {
 			_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 		} else {
-			_, _ = msgSender.To(peer).Text(ctx, msgErr)
+			sendAutoDeleteText(ctx, client, peer, msgErr)
 		}
 		return nil
 	}
@@ -117,7 +117,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 			if isGroup {
 				_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 			} else {
-				_, _ = msgSender.To(peer).Text(ctx, msgErr)
+				sendAutoDeleteText(ctx, client, peer, msgErr)
 			}
 		} else {
 			logger.Info("Album Twitter berhasil dikirim", zap.String("id", data.ID))
@@ -134,7 +134,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		if isGroup {
 			_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 		} else {
-			_, _ = msgSender.To(peer).Text(ctx, msgErr)
+			sendAutoDeleteText(ctx, client, peer, msgErr)
 		}
 		log.LogWarn(ctx, "TwitterNoDownloadURL", "Download URL kosong untuk ID: "+data.ID, "url="+url)
 		return nil
@@ -148,7 +148,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		if isGroup {
 			_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 		} else {
-			_, _ = msgSender.To(peer).Text(ctx, msgErr)
+			sendAutoDeleteText(ctx, client, peer, msgErr)
 		}
 		return nil
 	}
@@ -214,7 +214,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 			if isGroup {
 				_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 			} else {
-				_, _ = msgSender.To(peer).Text(ctx, msgErr)
+				sendAutoDeleteText(ctx, client, peer, msgErr)
 			}
 			return err
 		}
@@ -227,17 +227,10 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 	// ===============================================
 	// 6B. LOGIKA SINGLE VIDEO (Dynamic Streaming Zero-Disk)
 	// ===============================================
-	var thumbFile tg.InputFileClass
-	if data.CoverURL != "" {
-		thumbBytes, err := api.GetThumbnail(ctx, data.CoverURL)
-		if err == nil && len(thumbBytes) > 0 {
-			up := uploader.NewUploader(client).WithThreads(1)
-			thumbFile, _ = up.FromBytes(ctx, "thumb.jpg", thumbBytes)
-		}
-	}
+	mediaSender := media.NewMediaSender(client)
+	thumbFile := mediaSender.PrepareThumbnail(ctx, data.CoverURL)
 
 	filename := fmt.Sprintf("%s%s", data.ID, info.Extension)
-	mediaSender := media.NewMediaSender(client)
 
 	videoMsgUpdates, err := mediaSender.SendDynamicStream(
 		ctx, peer, fullStream, info, filename, media.MediaCaption(title), nil, replyTo, thumbFile,
@@ -250,7 +243,7 @@ func handleTwitterCommon(ctx context.Context, client *tg.Client, peer tg.InputPe
 		if isGroup {
 			_ = sendGroupText(ctx, client, peer, msgErr, replyTo)
 		} else {
-			_, _ = msgSender.To(peer).Text(ctx, msgErr)
+			sendAutoDeleteText(ctx, client, peer, msgErr)
 		}
 		return nil
 	}

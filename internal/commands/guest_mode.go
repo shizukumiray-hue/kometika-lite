@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	htmlparser "github.com/gotd/td/telegram/message/html"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"go.uber.org/zap"
 
 	"kometika-lite/internal/api"
@@ -20,6 +22,7 @@ import (
 	"kometika-lite/internal/api/instagram"
 	"kometika-lite/internal/api/tiktok"
 	"kometika-lite/internal/api/twiter"
+	"kometika-lite/internal/assets"
 	"kometika-lite/internal/config"
 	"kometika-lite/internal/log"
 	"kometika-lite/internal/media"
@@ -28,27 +31,33 @@ import (
 const (
 	maxGuestVideoSize = 60 * 1024 * 1024 // 60 MB
 	maxGuestImageSize = 20 * 1024 * 1024 // 20 MB
+
+	// maxGuestFloodWait membatasi FLOOD_WAIT yang boleh ditunggu di dalam guest query.
+	// Query guest punya masa berlaku, jadi menunggu flood wait terlalu lama
+	// hanya membuat jawaban kedaluwarsa.
+	maxGuestFloodWait = 60 * time.Second
 )
 
 var (
-	// cachePeens menyimpan cache peer per chat ID (multi-grup support).
-	// Key: chat ID, Value: InputPeerClass untuk upload media cache.
-	cachePeers   = make(map[int64]tg.InputPeerClass)
-	cachePeersMu sync.RWMutex
+	// cachePeer adalah peer tujuan upload media guest mode (grup/channel cache).
+	// Satu peer cukup untuk semua chat: file ID Telegram bersifat global per bot,
+	// jadi media yang diunggah ke cache bisa dirujuk dari chat mana pun.
+	cachePeer   tg.InputPeerClass
+	cachePeerMu sync.RWMutex
 )
 
-// InitGuestMode menyetel peer cache untuk upload media inline per chat.
-// Dipanggil saat inisialisasi bot untuk setiap grup yang akan digunakan guest mode.
-func InitGuestMode(chatID int64, peer tg.InputPeerClass) {
-	cachePeersMu.Lock()
-	defer cachePeersMu.Unlock()
-	cachePeers[chatID] = peer
+// InitGuestMode menyetel peer cache untuk upload media guest mode.
+// Cukup dipanggil sekali dengan grup/channel cache dari GROUP_ID.
+func InitGuestMode(peer tg.InputPeerClass) {
+	cachePeerMu.Lock()
+	defer cachePeerMu.Unlock()
+	cachePeer = peer
 }
 
-func getCachePeer(chatID int64) tg.InputPeerClass {
-	cachePeersMu.RLock()
-	defer cachePeersMu.RUnlock()
-	return cachePeers[chatID]
+func getCachePeer() tg.InputPeerClass {
+	cachePeerMu.RLock()
+	defer cachePeerMu.RUnlock()
+	return cachePeer
 }
 
 // HandleGuestModeCommand menangani /guestmode atau /guest [on|off|status|toggle]
@@ -60,7 +69,8 @@ func HandleGuestModeCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 	msgSender := message.NewSender(client).To(peer).Reply(msg.ID)
 
 	if user == nil || user.ID != rootID {
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, "❌ <b>Akses Ditolak.</b>\nHanya Owner yang diizinkan mengelola Guest Mode."))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, "❌ <b>Akses Ditolak.</b>\nHanya Owner yang diizinkan mengelola Guest Mode."))
+		scheduleDeleteUpdates(client, peer, updates)
 		return nil
 	}
 
@@ -98,7 +108,8 @@ func HandleGuestModeCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 		text := fmt.Sprintf("🛡️ <b>Status Guest Mode:</b> %s\n\n<b>Penggunaan:</b>\n• <code>/guestmode on</code> - Mengaktifkan fitur\n• <code>/guestmode off</code> - Menonaktifkan fitur\n• <code>/guestmode toggle</code> - Toggle status fitur\n• <code>/guestmode status</code> - Cek status fitur", statusText)
 		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, text))
 	default:
-		_, _ = msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Sub-command tidak dikenal.</b>\nGunakan: <code>/guestmode [on|off|toggle|status]</code>"))
+		updates, _ := msgSender.StyledText(ctx, htmlparser.String(nil, "⚠️ <b>Sub-command tidak dikenal.</b>\nGunakan: <code>/guestmode [on|off|toggle|status]</code>"))
+		scheduleDeleteUpdates(client, peer, updates)
 	}
 
 	return nil
@@ -246,9 +257,9 @@ func processGuestTask(ctx context.Context, client *tg.Client, inlineMsgID tg.Inp
 	}
 
 	if err != nil {
-		logger.Error("Guest download error", zap.Error(err))
+		logger.Error("Guest process error", zap.Error(err), zap.String("url", url))
 		log.LogError(ctx, "GuestProcess", err, "url="+url)
-		editGuestInlineText(ctx, client, inlineMsgID, fmt.Sprintf("❌ Gagal mengunduh: %v", err))
+		editGuestInlineText(ctx, client, inlineMsgID, fmt.Sprintf("❌ Gagal memproses media: %v", err))
 	}
 }
 
@@ -434,9 +445,12 @@ func uploadMediaToCacheWithRetry(ctx context.Context, client *tg.Client, chatID 
 		}
 		lastErr = err
 
-		retryDelay := time.Duration(attempt) * 500 * time.Millisecond
+		delay, retryable := uploadRetryDelay(err, attempt)
+		if !retryable {
+			return 0, 0, nil, err
+		}
 		select {
-		case <-time.After(retryDelay):
+		case <-time.After(delay):
 		case <-ctx.Done():
 			return 0, 0, nil, ctx.Err()
 		}
@@ -453,14 +467,40 @@ func uploadImageToCacheWithRetry(ctx context.Context, client *tg.Client, chatID 
 		}
 		lastErr = err
 
-		retryDelay := time.Duration(attempt) * 500 * time.Millisecond
+		delay, retryable := uploadRetryDelay(err, attempt)
+		if !retryable {
+			return 0, 0, nil, err
+		}
 		select {
-		case <-time.After(retryDelay):
+		case <-time.After(delay):
 		case <-ctx.Done():
 			return 0, 0, nil, ctx.Err()
 		}
 	}
 	return 0, 0, nil, fmt.Errorf("setelah %d percobaan: %w", maxRetries, lastErr)
+}
+
+// uploadRetryDelay menentukan jeda sebelum percobaan ulang.
+// retryable=false berarti error permanen: mengulang request yang sama tidak
+// akan mengubah hasil (mis. USER_IS_BOT, PEER_ID_INVALID, CHAT_WRITE_FORBIDDEN).
+func uploadRetryDelay(err error, attempt int) (time.Duration, bool) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return 0, false
+	}
+	if d, ok := tgerr.AsFloodWait(err); ok {
+		if d > maxGuestFloodWait {
+			return 0, false
+		}
+		return d + time.Second, true
+	}
+	if rpcErr, ok := tgerr.As(err); ok {
+		// Error 4xx (selain FLOOD_WAIT 420) menandakan masalah permanen
+		// pada request, bukan gangguan sementara.
+		if rpcErr.Code >= 400 && rpcErr.Code < 500 && rpcErr.Code != 420 {
+			return 0, false
+		}
+	}
+	return time.Duration(attempt) * 500 * time.Millisecond, true
 }
 
 func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, mediaURL string, info api.ContentTypeInfo, filename, thumbURL string) (int64, int64, []byte, error) {
@@ -472,13 +512,11 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, me
 
 	limitedStream := io.LimitReader(stream, maxGuestVideoSize)
 
-	peer := getCachePeer(chatID)
+	peer := getCachePeer()
 	if peer == nil {
-		var err2 error
-		peer, err2 = getSelfPeer(ctx, client)
-		if err2 != nil {
-			return 0, 0, nil, err2
-		}
+		// Bot tidak bisa memakai Saved Messages miliknya sendiri:
+		// mengirim media ke peer bot menghasilkan USER_IS_BOT.
+		return 0, 0, nil, fmt.Errorf("cache peer belum diset: isi GROUP_ID/GROUP_HASH dengan grup/channel tempat bot bisa mengirim pesan")
 	}
 
 	up := uploader.NewUploader(client).WithThreads(1)
@@ -490,8 +528,36 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, me
 	var thumbFile tg.InputFileClass
 	if thumbURL != "" {
 		thumbBytes, err := api.GetThumbnail(ctx, thumbURL)
-		if err == nil && len(thumbBytes) > 0 {
-			thumbFile, _ = up.FromBytes(ctx, "thumb.jpg", thumbBytes)
+		switch {
+		case err != nil:
+			zap.L().Warn("Gagal ambil thumbnail video",
+				zap.String("url", thumbURL),
+				zap.Error(err),
+			)
+		case len(thumbBytes) == 0:
+			zap.L().Debug("Thumbnail video kosong", zap.String("url", thumbURL))
+		default:
+			// Cover CDN bisa WebP/PNG atau beresolusi besar; Telegram
+			// hanya menerima thumbnail JPEG berukuran kecil.
+			safeThumb, convErr := media.ProcessThumbnailBytes(bytes.NewReader(thumbBytes))
+			if convErr != nil {
+				zap.L().Warn("Thumbnail video tidak valid, dilewati",
+					zap.String("url", thumbURL),
+					zap.Error(convErr),
+				)
+				break
+			}
+			var upErr error
+			thumbFile, upErr = up.FromBytes(ctx, "thumb.jpg", safeThumb)
+			if upErr != nil {
+				zap.L().Warn("Gagal upload thumbnail video", zap.Error(upErr))
+			}
+		}
+	}
+	if thumbFile == nil && info.Category == api.ContentVideo {
+		// Fallback thumbnail bawaan supaya video tetap punya preview.
+		if t, thumbErr := up.FromBytes(ctx, "thumb.jpg", assets.DefaultThumbnail); thumbErr == nil {
+			thumbFile = t
 		}
 	}
 
@@ -606,13 +672,11 @@ func uploadImageToCache(ctx context.Context, client *tg.Client, chatID int64, im
 		body = convertedBody
 	}
 
-	peer := getCachePeer(chatID)
+	peer := getCachePeer()
 	if peer == nil {
-		var err2 error
-		peer, err2 = getSelfPeer(ctx, client)
-		if err2 != nil {
-			return 0, 0, nil, err2
-		}
+		// Sama seperti upload video: peer bot (Saved Messages) ditolak
+		// server dengan USER_IS_BOT.
+		return 0, 0, nil, fmt.Errorf("cache peer belum diset: isi GROUP_ID/GROUP_HASH dengan grup/channel tempat bot bisa mengirim pesan")
 	}
 
 	up := uploader.NewUploader(client).WithThreads(1)
@@ -692,24 +756,27 @@ func uploadImageToCache(ctx context.Context, client *tg.Client, chatID int64, im
 	return 0, 0, nil, fmt.Errorf("tidak dapat menemukan photo ID")
 }
 
-func getSelfPeer(ctx context.Context, client *tg.Client) (tg.InputPeerClass, error) {
-	users, err := client.UsersGetUsers(ctx, []tg.InputUserClass{&tg.InputUserSelf{}})
-	if err != nil || len(users) == 0 {
-		return nil, fmt.Errorf("cannot get self user")
+func editGuestInlineText(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, text string) {
+	editGuestInlineTextRaw(ctx, client, inlineMsgID, text)
+	// Pesan error/peringatan tidak dibiarkan menumpuk di chat.
+	if isTransientNotice(text) {
+		scheduleGuestCleanup(client, inlineMsgID, text)
 	}
-	u, ok := users[0].(*tg.User)
-	if !ok {
-		return nil, fmt.Errorf("self user not valid")
-	}
-	return &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}, nil
 }
 
-func editGuestInlineText(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, text string) {
+// editGuestInlineTextRaw mengedit pesan guest inline tanpa menjadwalkan
+// pembersihan (dipakai juga oleh scheduleGuestCleanup saat fallback).
+func editGuestInlineTextRaw(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, text string) {
 	req := &tg.MessagesEditInlineBotMessageRequest{
 		ID: inlineMsgID,
 	}
 	req.Message = text
-	_, _ = client.MessagesEditInlineBotMessage(ctx, req)
+	if _, err := client.MessagesEditInlineBotMessage(ctx, req); err != nil {
+		zap.L().Warn("Gagal edit pesan guest inline",
+			zap.Error(err),
+			zap.String("text", text),
+		)
+	}
 }
 
 func editGuestInlineMedia(ctx context.Context, client *tg.Client, inlineMsgID tg.InputBotInlineMessageIDClass, inputMedia tg.InputMediaClass, caption media.Caption) error {

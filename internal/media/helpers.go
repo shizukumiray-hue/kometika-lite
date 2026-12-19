@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+	"go.uber.org/zap"
 
 	"kometika-lite/internal/api"
 	"kometika-lite/internal/assets"
@@ -129,6 +131,14 @@ func (m *MediaSender) SendDynamicStream(
 	thumbFile tg.InputFileClass,
 ) (tg.UpdatesClass, error) {
 
+	// Video tanpa thumbnail tampil sebagai file biasa tanpa preview.
+	// Pakai thumbnail bawaan bila pemanggil tidak menyiapkan thumbnail.
+	if thumbFile == nil && info.Category == api.ContentVideo {
+		if t, err := m.UploadThumbnail(ctx, assets.DefaultThumbnail); err == nil {
+			thumbFile = t
+		}
+	}
+
 	var file tg.InputFileClass
 	var err error
 
@@ -168,6 +178,14 @@ func (m *MediaSender) SendDynamicStream(
 			}
 			if thumbFile != nil {
 				docMedia.SetThumb(thumbFile)
+			}
+			// Foto yang ditolak Telegram tetap punya preview saat dikirim
+			// sebagai dokumen: pakai thumbnail dari bytes foto yang sudah
+			// divalidasi (bukan file asli berukuran penuh).
+			if thumbFile == nil && len(info.ImageBytes) > 0 {
+				if t, tErr := m.UploadThumbnail(ctx, info.ImageBytes); tErr == nil {
+					docMedia.SetThumb(t)
+				}
 			}
 			fRnd, fErr := RandomID()
 			if fErr != nil {
@@ -299,5 +317,38 @@ func (m *MediaSender) UploadThumbnail(ctx context.Context, data []byte) (tg.Inpu
 		return nil, nil
 	}
 
-	return m.up.FromBytes(ctx, "thumb.jpg", data)
+	// Thumbnail Telegram harus JPEG berukuran kecil. Cover dari CDN bisa
+	// berupa WebP/PNG atau beresolusi besar sehingga ditolak / tidak tampil.
+	safe, err := ProcessThumbnailBytes(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("thumbnail tidak valid: %w", err)
+	}
+
+	return m.up.FromBytes(ctx, "thumb.jpg", safe)
+}
+
+// PrepareThumbnail mengunduh thumbnail dari URL, menormalkannya ke JPEG
+// yang ramah Telegram, lalu mengunggahnya. Nil dikembalikan bila URL kosong
+// atau proses gagal, sehingga pemanggil bisa memakai fallback.
+func (m *MediaSender) PrepareThumbnail(ctx context.Context, url string) tg.InputFileClass {
+	if url == "" {
+		return nil
+	}
+
+	thumbBytes, err := api.GetThumbnail(ctx, url)
+	if err != nil {
+		zap.L().Warn("Gagal ambil thumbnail", zap.String("url", url), zap.Error(err))
+		return nil
+	}
+	if len(thumbBytes) == 0 {
+		return nil
+	}
+
+	thumbFile, err := m.UploadThumbnail(ctx, thumbBytes)
+	if err != nil {
+		zap.L().Warn("Gagal upload thumbnail", zap.String("url", url), zap.Error(err))
+		return nil
+	}
+
+	return thumbFile
 }
