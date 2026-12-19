@@ -46,7 +46,7 @@ var (
 // --- Helper ---
 func generateShortID() string {
 	b := make([]byte, 4)
-	rand.Read(b)
+	_, _ = rand.Read(b)
 	return fmt.Sprintf("%x", b)
 }
 
@@ -539,7 +539,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 			delete(teraboxCache, reqID)
 		}
 		tbMutex.Unlock()
-		deleteGroupMessage(ctx, client, peer, msgID)
+		_ = deleteGroupMessage(ctx, client, peer, msgID)
 		media.AnswerCallback(ctx, client, update.QueryID, "Menu ditutup", false)
 		return nil
 	}
@@ -565,7 +565,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 
 	if action == "back" {
 		if sess.ActionMsgID != 0 {
-			deleteGroupMessage(ctx, client, peer, sess.ActionMsgID)
+			_ = deleteGroupMessage(ctx, client, peer, sess.ActionMsgID)
 		}
 		newMenuID, err := sendNewTeraboxMenu(ctx, client, peer, reqID, sess.Page, nil)
 		if err != nil {
@@ -580,7 +580,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 		}
 		tbMutex.Unlock()
 		if msgID != 0 && msgID != newMenuID {
-			deleteGroupMessage(ctx, client, peer, msgID)
+			_ = deleteGroupMessage(ctx, client, peer, msgID)
 		}
 		media.AnswerCallback(ctx, client, update.QueryID, "", false)
 		return nil
@@ -634,7 +634,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 	if action == "dl" {
 		media.AnswerCallback(ctx, client, update.QueryID, "", false)
 		if sess.MenuMsgID != 0 {
-			deleteGroupMessage(ctx, client, peer, sess.MenuMsgID)
+			_ = deleteGroupMessage(ctx, client, peer, sess.MenuMsgID)
 		}
 
 		htmlCaption := fmt.Sprintf("File Name: %s \n\nPilih aksi:", fileTarget.FileName)
@@ -722,7 +722,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 	if action == "down" {
 		media.AnswerCallback(ctx, client, update.QueryID, "", false)
 		if sess.MenuMsgID != 0 {
-			deleteGroupMessage(ctx, client, peer, sess.MenuMsgID)
+			_ = deleteGroupMessage(ctx, client, peer, sess.MenuMsgID)
 		}
 
 		// PERBAIKAN: Gunakan DownloadURL (Direct CDN) untuk diunduh oleh bot, jangan lewat CF Worker!

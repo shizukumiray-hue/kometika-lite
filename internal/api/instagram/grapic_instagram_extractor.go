@@ -302,7 +302,7 @@ func extractStoryID(rawURL string) string {
 func buildPostRequest(shortcode string) (map[string]string, url.Values) {
 	randBytes := func(n int) string {
 		b := make([]byte, n)
-		rand.Read(b)
+		_, _ = rand.Read(b)
 		return hex.EncodeToString(b)
 	}
 	csrf := randBytes(32)
@@ -355,7 +355,7 @@ func buildPostRequest(shortcode string) (map[string]string, url.Values) {
 func buildStoryRequest(storyID string) (map[string]string, url.Values) {
 	randBytes := func(n int) string {
 		b := make([]byte, n)
-		rand.Read(b)
+		_, _ = rand.Read(b)
 		return hex.EncodeToString(b)
 	}
 	csrf := randBytes(32)
