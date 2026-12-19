@@ -59,7 +59,11 @@ func helpMarkup() tg.ReplyMarkupClass {
 // di /start) bisa memakai teks & tombol yang sama tanpa memalsukan objek
 // tg.Message. replyToMsgID <= 0 berarti kirim sebagai pesan baru.
 func SendHelpToPeer(ctx context.Context, client *tg.Client, peer tg.InputPeerClass, replyToMsgID int, logger *zap.Logger) error {
-	builder := message.NewSender(client).To(peer)
+	req := message.NewSender(client).To(peer)
+	// Reply() adalah method milik embedded *message.Builder dan mengembalikan
+	// *message.Builder, bukan *message.RequestBuilder. Ambil pointer ke
+	// embedded Builder-nya supaya bisa di-assign ulang.
+	builder := &req.Builder
 	if replyToMsgID > 0 {
 		builder = builder.Reply(replyToMsgID)
 	}

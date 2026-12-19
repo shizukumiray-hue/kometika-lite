@@ -44,7 +44,7 @@ type Owner struct {
 	IsVerified       bool        `json:"is_verified"`
 	IsPrivate        bool        `json:"is_private"`
 	ProfilePicURLHD  string      `json:"profile_pic_url_hd"`
-	__typename       string      `json:"__typename"`
+	Typename         string      `json:"__typename"`
 	IsEmbedsDisabled bool        `json:"is_embeds_disabled"`
 }
 
