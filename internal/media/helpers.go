@@ -79,7 +79,7 @@ func (m *MediaSender) SendSmartMedia(
 			return nil
 		}
 
-		thumbBytes, err := api.GetThumbnail(ctx, url)
+		thumbBytes, err := api.GetThumbnailWithProxyFallback(ctx, url)
 		if err != nil || len(thumbBytes) == 0 {
 			return nil
 		}
@@ -131,9 +131,29 @@ func (m *MediaSender) SendDynamicStream(
 	thumbFile tg.InputFileClass,
 ) (tg.UpdatesClass, error) {
 
+	// Foto yang datang langsung sebagai stream (tanpa pra-proses di
+	// SendSmartMedia) dinormalkan lebih dulu. Dengan begitu jalur photo
+	// maupun fallback dokumen selalu punya JPEG valid untuk thumbnail.
+	if info.Category == api.ContentImage && len(info.ImageBytes) == 0 {
+		raw, readErr := io.ReadAll(reader)
+		if readErr != nil {
+			return nil, fmt.Errorf("gagal membaca stream gambar: %w", readErr)
+		}
+		reader = bytes.NewReader(raw)
+		if safe, procErr := ProcessAndValidateImageBytes(bytes.NewReader(raw), nil); procErr == nil {
+			info.ImageBytes = safe
+			info.MimeType = "image/jpeg"
+			if !strings.HasSuffix(strings.ToLower(filename), ".jpg") {
+				filename = "download.jpg"
+			}
+		}
+	}
+
 	// Video tanpa thumbnail tampil sebagai file biasa tanpa preview.
 	// Pakai thumbnail bawaan bila pemanggil tidak menyiapkan thumbnail.
 	if thumbFile == nil && info.Category == api.ContentVideo {
+		log.LogWarn(ctx, "MediaSender.SendDynamicStream",
+			"Cover video tidak tersedia, memakai thumbnail bawaan", "File: "+filename)
 		if t, err := m.UploadThumbnail(ctx, assets.DefaultThumbnail); err == nil {
 			thumbFile = t
 		}
@@ -335,7 +355,7 @@ func (m *MediaSender) PrepareThumbnail(ctx context.Context, url string) tg.Input
 		return nil
 	}
 
-	thumbBytes, err := api.GetThumbnail(ctx, url)
+	thumbBytes, err := api.GetThumbnailWithProxyFallback(ctx, url)
 	if err != nil {
 		zap.L().Warn("Gagal ambil thumbnail", zap.String("url", url), zap.Error(err))
 		return nil

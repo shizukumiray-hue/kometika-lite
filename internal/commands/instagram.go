@@ -373,7 +373,7 @@ func uploadInstagramVideoThumb(
 		return nil
 	}
 
-	thumbBytes, err := api.GetThumbnail(ctx, coverURL)
+	thumbBytes, err := api.GetThumbnailWithProxyFallback(ctx, coverURL)
 	if err != nil || len(thumbBytes) == 0 {
 		if err != nil {
 			logger.Warn("Gagal ambil thumbnail Instagram", zap.Error(err))

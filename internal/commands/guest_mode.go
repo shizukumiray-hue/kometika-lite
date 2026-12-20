@@ -527,7 +527,7 @@ func uploadMediaToCache(ctx context.Context, client *tg.Client, chatID int64, me
 
 	var thumbFile tg.InputFileClass
 	if thumbURL != "" {
-		thumbBytes, err := api.GetThumbnail(ctx, thumbURL)
+		thumbBytes, err := api.GetThumbnailWithProxyFallback(ctx, thumbURL)
 		switch {
 		case err != nil:
 			zap.L().Warn("Gagal ambil thumbnail video",

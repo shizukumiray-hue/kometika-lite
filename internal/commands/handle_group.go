@@ -4,13 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"time"
-
-	_ "golang.org/x/image/webp"
 
 	"github.com/gotd/td/tg"
 	"go.uber.org/zap"
@@ -243,26 +239,31 @@ func kirimAlbumStreamGroup(ctx context.Context, client *tg.Client, peer tg.Input
 				continue
 			}
 
-			body, err := io.ReadAll(resp.Body)
+			body, err := io.ReadAll(io.LimitReader(resp.Body, albumImageMaxBytes))
 			_ = resp.Body.Close()
 			if err != nil {
 				logger.Warn("Gagal baca body gambar", zap.Error(err))
 				continue
 			}
-
-			if isWebP(body) {
-				convertedBody, err := convertWebPToJPEG(body, logger)
-				if err != nil {
-					logger.Warn("Gagal konversi WebP",
-						zap.String("url", imgURL),
-						zap.Error(err),
-					)
-					continue
-				}
-				body = convertedBody
+			if resp.StatusCode != http.StatusOK {
+				logger.Warn("CDN gambar album menolak request",
+					zap.String("url", imgURL), zap.Int("status", resp.StatusCode))
+				continue
 			}
 
-			readers = append(readers, bytes.NewReader(body))
+			// Semua gambar dinormalisasi: alpha di-flatten ke putih (kalau
+			// tidak, area transparan WebP/PNG tampil hitam di Telegram),
+			// di-resize, dan dipastikan berupa JPEG valid.
+			jpegBytes, convErr := media.ProcessAndValidateImageBytes(bytes.NewReader(body), logger)
+			if convErr != nil {
+				logger.Warn("Gagal normalisasi gambar, dilewati",
+					zap.String("url", imgURL),
+					zap.Error(convErr),
+				)
+				continue
+			}
+
+			readers = append(readers, bytes.NewReader(jpegBytes))
 			filenames = append(filenames, fmt.Sprintf("img_%d_%d.jpg", batchIdx, i))
 
 			if batchIdx == 0 && i == 0 {
@@ -302,29 +303,4 @@ func kirimAlbumStreamGroup(ctx context.Context, client *tg.Client, peer tg.Input
 	}
 
 	return nil
-}
-
-func isWebP(data []byte) bool {
-	return len(data) >= 12 &&
-		string(data[0:4]) == "RIFF" &&
-		string(data[8:12]) == "WEBP"
-}
-
-func convertWebPToJPEG(data []byte, logger *zap.Logger) ([]byte, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("decode webp: %w", err)
-	}
-
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
-		return nil, fmt.Errorf("encode jpeg: %w", err)
-	}
-
-	logger.Debug("WebP converted to JPEG",
-		zap.Int("original_size", len(data)),
-		zap.Int("converted_size", buf.Len()),
-	)
-
-	return buf.Bytes(), nil
 }

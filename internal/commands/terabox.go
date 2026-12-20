@@ -654,7 +654,7 @@ func HandleTeraboxCallback(ctx context.Context, client *tg.Client, peer tg.Input
 		var actionMsgID int
 
 		if fileTarget.Thumbnail != "" {
-			data, err := api.GetThumbnail(ctx, fileTarget.Thumbnail)
+			data, err := api.GetThumbnailWithProxyFallback(ctx, fileTarget.Thumbnail)
 			if err != nil {
 				reqSend := &tg.MessagesSendMessageRequest{
 					Peer:        peer,

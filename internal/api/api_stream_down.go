@@ -106,6 +106,24 @@ func (vc *VideoClient) doRequest(
 		return nil, nil, err
 	}
 
+	return vc.doRequestWithReferer(ctx, method, rawURL, baseReferer(parsed), nil, timeout)
+}
+
+// doRequestWithReferer sama seperti doRequest, tetapi Referer dan header
+// tambahan bisa diatur pemanggil. Referer kosong berarti header tidak dikirim.
+func (vc *VideoClient) doRequestWithReferer(
+	ctx context.Context,
+	method string,
+	rawURL string,
+	referer string,
+	headers map[string][]string,
+	timeout time.Duration,
+) (*client.Response, context.CancelFunc, error) {
+
+	if _, err := validateURL(rawURL); err != nil {
+		return nil, nil, err
+	}
+
 	var (
 		reqCtx context.Context
 		cancel context.CancelFunc
@@ -120,7 +138,8 @@ func (vc *VideoClient) doRequest(
 	resp, err := vc.httpClient.Do(reqCtx, &client.Request{
 		Method:    method,
 		URL:       rawURL,
-		Referer:   baseReferer(parsed),
+		Headers:   headers,
+		Referer:   referer,
 		FetchMode: client.FetchModeNoCors,
 	})
 
@@ -163,21 +182,72 @@ func (vc *VideoClient) GetAudioStream(ctx context.Context, audioURL string) (io.
 	return vc.GetVideoStream(ctx, audioURL)
 }
 
+// thumbnailMaxBytes membatasi body thumbnail supaya CDN yang salah kirim
+// file besar tidak menghabiskan memori.
+const thumbnailMaxBytes = 20 << 20
+
+// thumbnailAccept hanya meminta format yang bisa di-decode Go (JPEG/PNG/
+// WebP/GIF). Tanpa Accept eksplisit CDN bisa membalas AVIF/HEIC yang tidak
+// punya decoder, sehingga thumbnail gagal diproses dan video tampil hitam.
+var thumbnailAccept = map[string][]string{
+	"Accept": []string{"image/jpeg,image/png,image/webp,image/gif,*/*;q=0.8"},
+}
+
 func (vc *VideoClient) GetThumbnail(ctx context.Context, imageURL string) ([]byte, error) {
-	resp, cancel, err := vc.doRequest(ctx, http.MethodGet, imageURL, defaultHeadTimeout)
-	if err != nil {
+	data, err := vc.fetchThumbnail(ctx, imageURL, true)
+	if err == nil {
+		return data, nil
+	}
+
+	// Hanya ulangi untuk 4xx (kasus hotlink). Timeout/5xx tidak akan
+	// membaik dengan menghapus Referer dan hanya menambah waktu tunggu.
+	if !strings.Contains(err.Error(), "unexpected status 4") {
 		vc.logger.Errorw("thumbnail fetch failed", "url", imageURL, "error", err)
+		return nil, err
+	}
+
+	vc.logger.Warnw("thumbnail fetch with referer failed, retry without referer",
+		"url", imageURL, "error", err)
+
+	// Sebagian CDN menolak hotlink karena Referer yang dikirim adalah origin
+	// CDN itu sendiri. Percobaan kedua tanpa Referer sering berhasil.
+	data, retryErr := vc.fetchThumbnail(ctx, imageURL, false)
+	if retryErr != nil {
+		vc.logger.Errorw("thumbnail fetch failed", "url", imageURL, "error", retryErr)
+		return nil, retryErr
+	}
+
+	return data, nil
+}
+
+func (vc *VideoClient) fetchThumbnail(ctx context.Context, imageURL string, withReferer bool) ([]byte, error) {
+	referer := ""
+	if withReferer {
+		parsed, err := validateURL(imageURL)
+		if err != nil {
+			return nil, err
+		}
+		referer = baseReferer(parsed)
+	}
+
+	resp, cancel, err := vc.doRequestWithReferer(
+		ctx, http.MethodGet, imageURL, referer, thumbnailAccept, defaultHeadTimeout,
+	)
+	if err != nil {
 		return nil, err
 	}
 	defer cancel()
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := resp.Bytes()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, thumbnailMaxBytes))
 	if err != nil {
 		return nil, err
 	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("thumbnail kosong: %q", imageURL)
+	}
 
-	vc.logger.Debugw("thumbnail fetched", "url", imageURL)
+	vc.logger.Debugw("thumbnail fetched", "url", imageURL, "bytes", len(data))
 	return data, nil
 }
 

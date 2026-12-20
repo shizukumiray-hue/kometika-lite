@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	// proxyListURL adalah sumber daftar proxy (github raw).
-	// Format tiap baris: "IP:PORT, TYPE, LATENCY" dengan TYPE = HTTP/SOCKS4/SOCKS5.
-	proxyListURL = "https://raw.githubusercontent.com/daisymashiro/proxy-free/refs/heads/main/proxy_alive.txt"
+	// proxyListURL adalah sumber daftar proxy publik (proxifly, diperbarui tiap
+	// 5 menit). Satu baris berformat "scheme://IP:PORT" dengan scheme
+	// http/socks4/socks5 (https dilewati: client kita tidak membungkus TLS ke proxy).
+	proxyListURL = "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/all/data.txt"
 
 	proxyFetchTimeout   = 20 * time.Second
 	proxyHandshakeLimit = 20 * time.Second
@@ -89,15 +90,22 @@ func fetchAndCacheProxyList(ctx context.Context) ([]cache.Proxy, error) {
 
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	const maxProxies = 2000 // batas defensif: file sumber membeku/bengkak
+	// Batas per tipe: file sumber berisi belasan ribu proxy yang dikelompokkan
+	// per protokol. Tanpa batas per tipe, cap global akan menghabiskan kuota
+	// hanya untuk protokol yang muncul paling awal (socks5).
+	const maxPerType = 700
+	counts := map[string]int{}
 	var proxies []cache.Proxy
 	for sc.Scan() {
-		if len(proxies) >= maxProxies {
-			break
+		p, ok := parseProxyLine(sc.Text())
+		if !ok {
+			continue
 		}
-		if p, ok := parseProxyLine(sc.Text()); ok {
-			proxies = append(proxies, p)
+		if counts[p.Type] >= maxPerType {
+			continue
 		}
+		counts[p.Type]++
+		proxies = append(proxies, p)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
@@ -111,13 +119,35 @@ func fetchAndCacheProxyList(ctx context.Context) ([]cache.Proxy, error) {
 	return proxies, nil
 }
 
-// parseProxyLine mem-parse satu baris "IP:PORT, HTTP, 6ms" menjadi cache.Proxy.
-// Kolom latency opsional; baris invalid atau tipe tak dikenal dilewati.
+// parseProxyLine mem-parse satu baris daftar proxy menjadi cache.Proxy.
+// Dua format didukung:
+//
+//	"IP:PORT, HTTP, 6ms"   (format lama, latency opsional)
+//	"socks5://IP:PORT"     (proxifly; scheme menentukan tipe)
+//
+// Baris invalid atau tipe tak dikenal dilewati.
 func parseProxyLine(line string) (cache.Proxy, bool) {
 	line = strings.TrimSpace(line)
-	if line == "" {
+	if line == "" || strings.HasPrefix(line, "#") {
 		return cache.Proxy{}, false
 	}
+
+	// Format ber-scheme, mis. "socks5://208.102.51.6:58208".
+	if scheme, rest, ok := strings.Cut(line, "://"); ok {
+		ptype, ok := proxySchemeType(scheme)
+		if !ok {
+			return cache.Proxy{}, false
+		}
+		addr := strings.TrimSpace(rest)
+		if i := strings.IndexAny(addr, "/?#"); i >= 0 {
+			addr = addr[:i]
+		}
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			return cache.Proxy{}, false
+		}
+		return cache.Proxy{Addr: addr, Type: ptype}, true
+	}
+
 	parts := strings.Split(line, ",")
 	if len(parts) < 2 {
 		return cache.Proxy{}, false
@@ -140,6 +170,22 @@ func parseProxyLine(line string) (cache.Proxy, bool) {
 		p.Latency = parseLatency(parts[2])
 	}
 	return p, true
+}
+
+// proxySchemeType memetakan scheme URL proxy ke tipe yang dikenal
+// NewHTTPClientViaProxy. https tidak didukung karena client kita tidak
+// melakukan TLS ke proxy itu sendiri.
+func proxySchemeType(scheme string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(scheme)) {
+	case "http":
+		return "HTTP", true
+	case "socks4", "socks4a":
+		return "SOCKS4", true
+	case "socks5", "socks5h":
+		return "SOCKS5", true
+	default:
+		return "", false
+	}
 }
 
 // parseLatency mem-parse string latency seperti "6ms" atau "1.5s".
@@ -274,6 +320,78 @@ func OpenVideoStreamViaProxy(ctx context.Context, videoURL string) (io.ReadClose
 		return nil, lastErr
 	}
 	return nil, fmt.Errorf("semua proxy sudah dicoba")
+}
+
+// GetThumbnailWithProxyFallback mengunduh thumbnail lewat jalur langsung
+// (httpcloak) dulu. Bila gagal karena CDN memblokir IP server, coba lewat
+// proxy publik berlatensi terendah supaya video tetap punya cover asli dan
+// tidak jatuh ke thumbnail bawaan.
+func GetThumbnailWithProxyFallback(ctx context.Context, imageURL string) ([]byte, error) {
+	data, err := GetThumbnail(ctx, imageURL)
+	if err == nil && len(data) > 0 {
+		return data, nil
+	}
+
+	lastErr := err
+	if lastErr == nil {
+		lastErr = fmt.Errorf("thumbnail kosong: %q", imageURL)
+	}
+
+	zap.L().Warn("Gagal ambil thumbnail langsung, coba lewat proxy",
+		zap.String("url", imageURL), zap.Error(lastErr))
+
+	used := map[string]bool{}
+	for attempt := 0; attempt < 2; attempt++ {
+		proxy, perr := GetLowestLatencyProxy(ctx, used)
+		if perr != nil {
+			return nil, lastErr
+		}
+		used[proxy.Addr] = true
+
+		client, cerr := NewHTTPClientViaProxy(proxy, 45*time.Second)
+		if cerr != nil {
+			lastErr = cerr
+			continue
+		}
+
+		req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
+		if rerr != nil {
+			return nil, rerr
+		}
+		req.Header.Set("User-Agent", videoStreamUA)
+		req.Header.Set("Accept", "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.8")
+		if parsed, uerr := url.Parse(imageURL); uerr == nil {
+			req.Header.Set("Referer", baseReferer(parsed))
+		}
+
+		resp, derr := client.Do(req)
+		if derr != nil {
+			lastErr = derr
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("status HTTP %d", resp.StatusCode)
+			_ = resp.Body.Close()
+			continue
+		}
+
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, thumbnailMaxBytes))
+		_ = resp.Body.Close()
+		if rerr != nil {
+			lastErr = rerr
+			continue
+		}
+		if len(data) == 0 {
+			lastErr = fmt.Errorf("thumbnail kosong: %q", imageURL)
+			continue
+		}
+
+		zap.L().Info("Thumbnail berhasil diunduh via proxy",
+			zap.String("proxy", proxy.Addr), zap.Int("bytes", len(data)))
+		return data, nil
+	}
+
+	return nil, lastErr
 }
 
 // ========== SOCKS dialer (stdlib, tanpa dependensi baru) ==========

@@ -4,14 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"strings"
 	"time"
-
-	_ "golang.org/x/image/webp"
 
 	"github.com/gotd/td/telegram/message/markup"
 	"github.com/gotd/td/tg"
@@ -228,6 +224,13 @@ func scheduleAudioCacheCleanup(videoID string) {
 	}
 }
 
+// albumImageUA dan albumImageMaxBytes dipakai saat mengunduh gambar album.
+// CDN TikTok/Instagram sering menolak request tanpa User-Agent browser.
+const (
+	albumImageUA       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+	albumImageMaxBytes = 20 << 20
+)
+
 // kirimAlbumStream dengan support replyTo untuk grup
 func kirimAlbumStream(ctx context.Context, client *tg.Client, peer tg.InputPeerClass, title string, imageURLs []string, replyTo *tg.InputReplyToMessage, logger *zap.Logger) error {
 	if len(imageURLs) == 0 {
@@ -251,34 +254,39 @@ func kirimAlbumStream(ctx context.Context, client *tg.Client, peer tg.InputPeerC
 				logger.Warn("Gagal buat request", zap.Error(err))
 				continue
 			}
+			req.Header.Set("User-Agent", albumImageUA)
+			req.Header.Set("Accept", "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.8")
+
 			resp, err := httpClient.Do(req)
 			if err != nil {
 				logger.Warn("Gagal download gambar", zap.String("url", imgURL), zap.Error(err))
 				continue
 			}
-			body, err := io.ReadAll(resp.Body)
+			body, err := io.ReadAll(io.LimitReader(resp.Body, albumImageMaxBytes))
 			_ = resp.Body.Close()
 			if err != nil {
 				logger.Warn("Gagal baca body gambar", zap.Error(err))
 				continue
 			}
-
-			// Convert WebP ke JPEG
-			if len(body) >= 12 && string(body[0:4]) == "RIFF" && string(body[8:12]) == "WEBP" {
-				img, _, err := image.Decode(bytes.NewReader(body))
-				if err != nil {
-					logger.Warn("Gagal decode WebP", zap.Error(err))
-					continue
-				}
-				var buf bytes.Buffer
-				if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
-					logger.Warn("Gagal encode WebP ke JPEG", zap.Error(err))
-					continue
-				}
-				body = buf.Bytes()
+			if resp.StatusCode != http.StatusOK {
+				logger.Warn("CDN gambar album menolak request",
+					zap.String("url", imgURL), zap.Int("status", resp.StatusCode))
+				continue
 			}
 
-			readers = append(readers, bytes.NewReader(body))
+			// Normalisasi ke JPEG tanpa alpha. jpeg.Encode biasa membuang
+			// kanal alpha apa adanya, sehingga area transparan (WebP/PNG)
+			// tampil hitam di Telegram. ProcessAndValidateImageBytes
+			// me-flatten alpha ke putih, resize, dan memastikan hasilnya
+			// JPEG valid.
+			jpegBytes, convErr := media.ProcessAndValidateImageBytes(bytes.NewReader(body), logger)
+			if convErr != nil {
+				logger.Warn("Gagal normalisasi gambar album, dilewati",
+					zap.String("url", imgURL), zap.Error(convErr))
+				continue
+			}
+
+			readers = append(readers, bytes.NewReader(jpegBytes))
 			filenames = append(filenames, fmt.Sprintf("tiktok_%d_%d.jpg", batchIdx, i))
 			if batchIdx == 0 && i == 0 {
 				captions = append(captions, media.MediaCaption(title))
