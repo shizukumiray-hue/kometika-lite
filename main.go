@@ -485,6 +485,7 @@ func main() {
 		} else {
 			commands.InitGuestMode(cachePeer)
 			logger.Info("Cache group untuk Guest Mode berhasil diinisialisasi", zap.Int64("chat_id", chatID))
+			validateGroupPeer(ctx, client.API(), cachePeer, logger)
 		}
 
 		logger.Info("Bot Kometika Lite running", zap.String("version", buildVersion))
@@ -501,23 +502,63 @@ func main() {
 }
 
 func getLogPeer(chatID int64) (tg.InputPeerClass, error) {
-	if chatID > 0 {
-		return &tg.InputPeerChat{ChatID: chatID}, nil
+	peer, _, err := resolveGroupPeer(chatID, os.Getenv("GROUP_HASH"))
+	return peer, err
+}
+
+// resolveGroupPeer memetakan GROUP_ID (+ GROUP_HASH) ke InputPeer.
+// Format yang diterima:
+//
+//	-100<id>          : supergroup/channel (format Bot API)
+//	<id> + GROUP_HASH : supergroup/channel (format mentah dari /getid)
+//	<id>              : basic group
+//	-<id>             : basic group dalam format Bot API
+//
+// Nilai kedua yang dikembalikan adalah ID ternormalisasi ke format Bot API
+// (-100... untuk channel) untuk keperluan log.
+func resolveGroupPeer(chatID int64, accessHashStr string) (tg.InputPeerClass, int64, error) {
+	// Prefix -100 pada ID supergroup/channel versi Bot API.
+	const channelPrefix int64 = -1_000_000_000_000
+
+	var accessHash int64
+	hasHash := false
+	if accessHashStr != "" {
+		v, err := strconv.ParseInt(accessHashStr, 10, 64)
+		if err != nil {
+			return nil, 0, fmt.Errorf("GROUP_HASH tidak valid: %w", err)
+		}
+		accessHash, hasHash = v, true
 	}
 
-	accessHashStr := os.Getenv("GROUP_HASH")
-	if accessHashStr == "" {
-		return nil, fmt.Errorf("GROUP_HASH tidak diset di .env")
-	}
-	accessHash, err := strconv.ParseInt(accessHashStr, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("GROUP_HASH tidak valid: %w", err)
-	}
+	switch {
+	case chatID < channelPrefix:
+		// Sudah dalam format -100<id>.
+		if !hasHash {
+			return nil, 0, fmt.Errorf("GROUP_HASH tidak diset di .env untuk Channel/Supergroup")
+		}
+		return &tg.InputPeerChannel{
+			ChannelID:  -(chatID - channelPrefix),
+			AccessHash: accessHash,
+		}, chatID, nil
 
-	const zeroChannelID int64 = -1_000_000_000_000
-	channelID := -(chatID - zeroChannelID)
+	case chatID > 0:
+		// /getid menampilkan ID channel mentah (positif) tanpa prefix -100.
+		// Kalau GROUP_HASH diisi, maksudnya channel/supergroup, bukan basic group.
+		if hasHash {
+			return &tg.InputPeerChannel{
+				ChannelID:  chatID,
+				AccessHash: accessHash,
+			}, channelPrefix - chatID, nil
+		}
+		return &tg.InputPeerChat{ChatID: chatID}, chatID, nil
 
-	return &tg.InputPeerChannel{ChannelID: channelID, AccessHash: accessHash}, nil
+	default:
+		// Negatif tanpa prefix -100: basic group dalam format Bot API.
+		if hasHash {
+			return nil, 0, fmt.Errorf("GROUP_ID %d terlihat seperti basic group tetapi GROUP_HASH diisi: kosongkan GROUP_HASH, atau pakai -100<id> bila ini supergroup/channel", chatID)
+		}
+		return &tg.InputPeerChat{ChatID: -chatID}, chatID, nil
+	}
 }
 
 // getCachePeerFromEnv membaca GROUP_ID/GROUP_HASH dari .env dan mengembalikan chatID + InputPeerClass untuk cache guest mode
@@ -532,24 +573,64 @@ func getCachePeerFromEnv() (int64, tg.InputPeerClass, error) {
 		return 0, nil, fmt.Errorf("GROUP_ID tidak valid: %w", err)
 	}
 
-	if chatID > 0 {
-		return chatID, &tg.InputPeerChat{ChatID: chatID}, nil
-	}
-
-	accessHashStr := os.Getenv("GROUP_HASH")
-	if accessHashStr == "" {
-		return 0, nil, fmt.Errorf("GROUP_HASH tidak diset di .env untuk Channel/Supergroup")
-	}
-
-	accessHash, err := strconv.ParseInt(accessHashStr, 10, 64)
+	peer, normalizedID, err := resolveGroupPeer(chatID, os.Getenv("GROUP_HASH"))
 	if err != nil {
-		return 0, nil, fmt.Errorf("GROUP_HASH tidak valid: %w", err)
+		return 0, nil, err
 	}
+	return normalizedID, peer, nil
+}
 
-	const zeroChannelID int64 = -1_000_000_000_000
-	channelID := -(chatID - zeroChannelID)
+// validateGroupPeer memastikan peer grup cache benar-benar bisa diakses bot.
+// Hanya untuk diagnosa: kegagalan tidak menghentikan bot, tetapi memberi pesan
+// jelas di log daripada gagal diam-diam saat Guest Mode dipakai.
+func validateGroupPeer(ctx context.Context, client *tg.Client, peer tg.InputPeerClass, logger *zap.Logger) {
+	var (
+		res   tg.MessagesChatsClass
+		err   error
+		label string
+	)
+	switch p := peer.(type) {
+	case *tg.InputPeerChannel:
+		label = fmt.Sprintf("channel %d", p.ChannelID)
+		res, err = client.ChannelsGetChannels(ctx, []tg.InputChannelClass{
+			&tg.InputChannel{ChannelID: p.ChannelID, AccessHash: p.AccessHash},
+		})
+	case *tg.InputPeerChat:
+		label = fmt.Sprintf("chat %d", p.ChatID)
+		res, err = client.MessagesGetChats(ctx, []int64{p.ChatID})
+	default:
+		return
+	}
+	if err != nil {
+		logger.Warn("Peer grup tidak bisa diakses: periksa GROUP_ID/GROUP_HASH dan pastikan bot masih anggota grup",
+			zap.String("peer", label),
+			zap.Error(err),
+		)
+		return
+	}
+	logger.Info("Peer grup tervalidasi", zap.String("peer", label), zap.String("judul", chatTitleFromChats(res)))
+}
 
-	return chatID, &tg.InputPeerChannel{ChannelID: channelID, AccessHash: accessHash}, nil
+// chatTitleFromChats mengambil judul chat pertama dari hasil messages.getChats
+// atau channels.getChannels.
+func chatTitleFromChats(res tg.MessagesChatsClass) string {
+	var chats []tg.ChatClass
+	switch v := res.(type) {
+	case *tg.MessagesChats:
+		chats = v.Chats
+	case *tg.MessagesChatsSlice:
+		chats = v.Chats
+	}
+	if len(chats) == 0 {
+		return ""
+	}
+	switch c := chats[0].(type) {
+	case *tg.Chat:
+		return c.Title
+	case *tg.Channel:
+		return c.Title
+	}
+	return ""
 }
 
 func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.MessageClass, entities tg.Entities, rootID int64, botUsername string) error {
