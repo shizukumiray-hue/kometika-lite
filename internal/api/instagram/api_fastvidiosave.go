@@ -72,7 +72,7 @@ func fetchAllinone(ctx context.Context, c *client.Client, encryptedURL string) (
 		"User-Agent": {"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"},
 	}
 
-	resp, err := c.Get(ctx, "https://api.videodropper.app/allinone", headers)
+	resp, err := c.Get(ctx, "https://api.getrequest.dev/allinone", headers)
 	if err != nil {
 		return nil, fmt.Errorf("request /allinone gagal: %w", err)
 	}
@@ -97,7 +97,7 @@ func fetchAudio(ctx context.Context, c *client.Client, encryptedURL string) (*re
 		"User-Agent": {"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"},
 	}
 
-	resp, err := c.Get(ctx, "https://api.videodropper.app/audio", headers)
+	resp, err := c.Get(ctx, "https://api.getrequest.dev/audio", headers)
 	if err != nil {
 		return nil, fmt.Errorf("request /audio gagal: %w", err)
 	}
@@ -116,7 +116,7 @@ func fetchAudio(ctx context.Context, c *client.Client, encryptedURL string) (*re
 
 func getMP3URL(videoURL string) string {
 	encoded := url.QueryEscape(videoURL)
-	return fmt.Sprintf("https://mp3.videodropper.app/api?url=%s", encoded)
+	return fmt.Sprintf("https://mp3.turbosave.app/api?url=%s", encoded)
 }
 
 func generateIDFromURL(rawURL string) string {
@@ -126,7 +126,9 @@ func generateIDFromURL(rawURL string) string {
 
 // ------------------- exported function -------------------
 
-// FetchFastVidioSave mengambil data dari API fastvidio (videodropper) dan mengembalikan UniversalInstagramData.
+// FetchFastVidioSave mengambil data dari API fastvideosave (getrequest.dev) dan mengembalikan UniversalInstagramData.
+// Host lama api.videodropper.app sudah NXDOMAIN sejak Desember 2026; endpoint sekarang:
+// https://api.getrequest.dev/allinone dan /audio (header url = URL terenkripsi AES-ECB).
 // Title diisi dengan "Tiktok Download" sesuai permintaan.
 func FetchFastVidioSave(rawURL string) (*UniversalInstagramData, error) {
 	encrypted, err := encryptURL(rawURL)

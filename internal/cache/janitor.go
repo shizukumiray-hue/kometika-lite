@@ -30,6 +30,7 @@ func StartJanitor() {
 							}
 						}()
 						pruneAudio()
+						pruneReplyURLs()
 						ClearOldChannels()
 					}()
 				case <-stop:

@@ -67,15 +67,17 @@ func fixTikWMUrl(path string) string {
 	return "https://www.tikwm.com" + path
 }
 
-// FetchTikWM adalah fungsi scraper menggantikan Snaptik
+// FetchTikWM mengambil data TikTok dari API publik TikWM.
+//
+// Versi ini mengikuti permintaan terbaru TikWM: hanya mengirim url + hd=1,
+// memakai header browser lengkap (tanpa header ini TikWM sering menolak atau
+// mengembalikan data tanpa HD), memeriksa status HTTP, dan menormalkan semua
+// URL media (termasuk gambar album) menjadi absolut.
 func FetchTikWM(videoUrl string) (*UniversalTikTokData, error) {
 	apiURL := "https://www.tikwm.com/api/"
 
 	formData := url.Values{}
 	formData.Set("url", videoUrl)
-	formData.Set("count", "12")
-	formData.Set("cursor", "0")
-	formData.Set("web", "1")
 	formData.Set("hd", "1")
 
 	client := &http.Client{
@@ -86,13 +88,20 @@ func FetchTikWM(videoUrl string) (*UniversalTikTokData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gagal membuat request TikWM: %v", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+	req.Header.Set("sec-ch-ua", `"Chromium";v="104", " Not A;Brand";v="99", "Google Chrome";v="104"`)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.0.0 Safari/537.36")
 
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("koneksi ke TikWM gagal: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("TikWM mengembalikan status %d", resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -110,13 +119,29 @@ func FetchTikWM(videoUrl string) (*UniversalTikTokData, error) {
 
 	data := result.Data
 
-	// Prioritaskan video tanpa watermark versi HD
+	// Prioritaskan video tanpa watermark versi HD.
 	videoLink := data.HdPlay
 	if videoLink == "" {
 		videoLink = data.Play
 	}
 
-	isAlbum := len(data.Images) > 0
+	// Audio: field music utama, fallback ke music_info.play.
+	audioLink := data.Music
+	if audioLink == "" {
+		audioLink = data.MusicInfo.Play
+	}
+
+	// TikWM mengembalikan gambar album sebagai path relatif juga,
+	// jadi harus lewat fixTikWMUrl seperti URL lainnya.
+	images := make([]string, 0, len(data.Images))
+	for _, img := range data.Images {
+		images = append(images, fixTikWMUrl(img))
+	}
+
+	isAlbum := len(images) > 0
+	if videoLink == "" && !isAlbum {
+		return nil, fmt.Errorf("TikWM tidak mengembalikan video maupun gambar")
+	}
 
 	// Map data ke UniversalTikTokData
 	return &UniversalTikTokData{
@@ -124,8 +149,8 @@ func FetchTikWM(videoUrl string) (*UniversalTikTokData, error) {
 		Title:     data.Title,
 		CoverURL:  fixTikWMUrl(data.Cover),
 		VideoURL:  fixTikWMUrl(videoLink),
-		AudioURL:  fixTikWMUrl(data.Music),
+		AudioURL:  fixTikWMUrl(audioLink),
 		IsAlbum:   isAlbum,
-		ImageURLs: data.Images,
+		ImageURLs: images,
 	}, nil
 }

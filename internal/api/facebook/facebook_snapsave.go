@@ -2,10 +2,10 @@ package facebook
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"hash/crc32"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -13,7 +13,38 @@ import (
 	"time"
 )
 
+// --- Struktur respons Snapsave (endpoint wp-json/aio-dl) ---
+
+// snapsaveResponse adalah bentuk JSON dari
+// https://fb.snapsave.link/wp-json/aio-dl/video-data/
+type snapsaveResponse struct {
+	URL       string          `json:"url"`
+	Title     string          `json:"title"`
+	Thumbnail string          `json:"thumbnail"`
+	Source    string          `json:"source"`
+	Medias    []snapsaveMedia `json:"medias"`
+}
+
+// snapsaveMedia adalah satu varian unduhan (biasanya "sd" dan "hd").
+type snapsaveMedia struct {
+	URL            string `json:"url"`
+	Quality        string `json:"quality"`
+	Extension      string `json:"extension"`
+	Size           int64  `json:"size"`
+	VideoAvailable bool   `json:"videoAvailable"`
+	AudioAvailable bool   `json:"audioAvailable"`
+}
+
+// snapsaveEndpoints diurutkan dari host yang sekarang aktif.
+// fb.snapsave.link adalah lokasi baru; snapsave.link/facebook dipertahankan
+// sebagai cadangan kalau host lama dipakai lagi.
+var snapsaveEndpoints = []string{
+	"https://fb.snapsave.link/wp-json/aio-dl/video-data/",
+	"https://snapsave.link/facebook/wp-json/aio-dl/video-data/",
+}
+
 // --- Helper Functions ---
+
 func extractFacebookID(url string) string {
 	// Pattern: /watch/?v=ID atau /video/ID atau /share/v/ID
 	reFb := regexp.MustCompile(`(?:/watch/?\?v=|/video/|/share/v/)([^/?#&]+)`)
@@ -24,171 +55,130 @@ func extractFacebookID(url string) string {
 	return ""
 }
 
-func baseConvert(s string, fromBase int) int {
-	charset := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
-	fromChars := charset[:fromBase]
-	runes := []rune(s)
-	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
-		runes[i], runes[j] = runes[j], runes[i]
-	}
-
-	result := 0
-	multiplier := 1
-	for _, ch := range runes {
-		idx := strings.IndexRune(fromChars, ch)
-		if idx != -1 {
-			result += idx * multiplier
+// pickSnapsaveMedia memilih media terbaik: utamakan quality "hd",
+// lalu ukuran file terbesar pada quality yang sama.
+func pickSnapsaveMedia(medias []snapsaveMedia) *snapsaveMedia {
+	var best *snapsaveMedia
+	for i := range medias {
+		m := &medias[i]
+		if m.URL == "" {
+			continue
 		}
-		multiplier *= fromBase
+		if best == nil {
+			best = m
+			continue
+		}
+		mHD := strings.EqualFold(m.Quality, "hd")
+		bestHD := strings.EqualFold(best.Quality, "hd")
+		switch {
+		case mHD && !bestHD:
+			best = m
+		case mHD == bestHD && m.Size > best.Size:
+			best = m
+		}
 	}
-	return result
+	return best
 }
 
-func decodeObfuscated(html string) string {
-	re := regexp.MustCompile(`\}\("([^"]+)",(\d+),"([^"]+)",(\d+),(\d+),(\d+)\)\)`)
-	m := re.FindStringSubmatch(html)
-	if len(m) < 7 {
-		return ""
-	}
-
-	payload, n := m[1], m[3]
-	t, _ := strconv.Atoi(m[4])
-	e, _ := strconv.Atoi(m[5])
-	runesN := []rune(n)
-
-	if e >= len(runesN) {
-		return ""
-	}
-	d := runesN[e]
-
-	var res, chunk strings.Builder
-	for _, ch := range payload {
-		if ch == d {
-			var mappedStr strings.Builder
-			for _, c := range chunk.String() {
-				idx := strings.IndexRune(n, c)
-				if idx != -1 {
-					fmt.Fprintf(&mappedStr, "%d", idx)
-				} else {
-					mappedStr.WriteRune(c)
-				}
-			}
-			val := baseConvert(mappedStr.String(), e) - t
-			res.WriteRune(rune(val))
-			chunk.Reset()
-		} else {
-			chunk.WriteRune(ch)
-		}
-	}
-	return res.String()
-}
-
-// --- Main Parser untuk Facebook ---
-func parseFacebookVideoData(decodedJS string, originalURL string) *FacebookUniversalVideoData {
-	result := &FacebookUniversalVideoData{}
-
-	// Generate ID dari URL
-	fbID := extractFacebookID(originalURL)
-	if fbID != "" {
-		checksum := crc32.ChecksumIEEE([]byte(fbID))
-		result.ID = fmt.Sprintf("%d", checksum)
-	}
-	cleanJS := strings.ReplaceAll(decodedJS, `\"`, `"`)
-	cleanJS = strings.ReplaceAll(cleanJS, `\\/`, `/`)
-
-	// 1. Ambil thumbnail dari rapidcdn
-	reThumbnail := regexp.MustCompile(`<img[^>]*src="(https://d\.rapidcdn\.app/thumb[^"]*)"`)
-	thumbMatches := reThumbnail.FindAllStringSubmatch(cleanJS, -1)
-	if len(thumbMatches) > 0 {
-		result.CoverURL = thumbMatches[0][1]
-	}
-
-	// 2. Ambil link download video
-	reDownload := regexp.MustCompile(`<a[^>]*href="([^"]+)"[^>]*class="[^"]*button\s+is-success[^"]*"[^>]*>(?:\s*<span>([^<]+)</span>)?`)
-	dlMatches := reDownload.FindAllStringSubmatch(cleanJS, -1)
-
-	// Ambil video URL (prioritas: contains "video" dalam button text)
-	for _, m := range dlMatches {
-		dlURL := m[1]
-		dlURL = strings.ReplaceAll(dlURL, "&amp;", "&")
-		buttonText := ""
-		if len(m) > 2 {
-			buttonText = strings.ToLower(strings.TrimSpace(m[2]))
-		}
-
-		// Jika text button mengandung "video", gunakan URL ini
-		if strings.Contains(buttonText, "video") {
-			if result.VidioURL == "" {
-				result.VidioURL = dlURL
-			}
-		}
-	}
-
-	// Fallback: jika tidak ada yang dengan text "video", gunakan link pertama
-	if result.VidioURL == "" && len(dlMatches) > 0 {
-		result.VidioURL = strings.ReplaceAll(dlMatches[0][1], "&amp;", "&")
-	}
-
-	// 3. Set Hardcode Title
-	result.Title = "Facebook"
-
-	// 4. Set Hardcode Audio/Music URL
-	result.AudioURL = "https://files.catbox.moe/boh523.mp3"
-
-	return result
-}
-
-// --- Main Scraping Function ---
-func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, error) {
-	// Persiapan request ke Snapsave
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	_ = writer.WriteField("url", facebookURL)
-	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("gagal finalisasi multipart: %w", err)
-	}
-
-	req, err := http.NewRequest("POST", "https://snapsave.app/action.php?lang=id", body)
+// fetchSnapsaveJSON memanggil satu endpoint dan mengembalikan respons terurai.
+func fetchSnapsaveJSON(endpoint, facebookURL string, client *http.Client) (*snapsaveResponse, error) {
+	payload, err := json.Marshal(map[string]string{"url": facebookURL})
 	if err != nil {
-		return nil, fmt.Errorf("gagal buat request: %v", err)
+		return nil, fmt.Errorf("gagal encode payload: %w", err)
 	}
 
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Origin", "https://snapsave.app")
-	req.Header.Set("Referer", "https://snapsave.app/id")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")
-	req.Header.Set("Content-Type", writer.FormDataContentType())
+	base := endpoint
+	if i := strings.Index(endpoint, "/wp-json/"); i > 0 {
+		base = endpoint[:i]
+	}
 
-	// Timeout 40 detik
-	client := &http.Client{Timeout: 40 * time.Second}
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("gagal buat request: %w", err)
+	}
+	req.Header.Set("authority", strings.TrimPrefix(base, "https://"))
+	req.Header.Set("sec-ch-ua", `"Chromium";v="95", ";Not A Brand";v="99"`)
+	req.Header.Set("sec-ch-ua-mobile", "?1")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36")
+	req.Header.Set("sec-ch-ua-platform", `"Windows"`)
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Origin", base)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Referer", base+"/facebook/")
+	req.Header.Set("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+	req.Header.Set("Content-Type", "application/json")
+
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request gagal: %v", err)
+		return nil, fmt.Errorf("request gagal: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
 
-	if res.StatusCode != 200 {
+	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("gagal baca response: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status code %d", res.StatusCode)
 	}
 
-	resBytes, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, fmt.Errorf("gagal baca response: %v", err)
+	var data snapsaveResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("gagal parsing JSON: %w", err)
+	}
+	if len(data.Medias) == 0 {
+		return nil, fmt.Errorf("response tidak berisi media")
+	}
+	return &data, nil
+}
+
+// --- Main Scraping Function ---
+
+// FetchFacebookSnapsave mengambil video Facebook lewat API JSON Snapsave.
+// Endpoint lama (action.php HTML ter-obfuscate) sudah tidak dipakai karena
+// Snapsave sekarang menyediakan endpoint wp-json yang mengembalikan JSON
+// berisi daftar media sd/hd.
+func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, error) {
+	client := &http.Client{Timeout: 40 * time.Second}
+
+	var lastErr error
+	for _, endpoint := range snapsaveEndpoints {
+		resp, err := fetchSnapsaveJSON(endpoint, facebookURL, client)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+
+		media := pickSnapsaveMedia(resp.Medias)
+		if media == nil {
+			lastErr = fmt.Errorf("tidak ada URL media pada response")
+			continue
+		}
+
+		result := &FacebookUniversalVideoData{
+			Title:    resp.Title,
+			CoverURL: resp.Thumbnail,
+			VidioURL: media.URL,
+		}
+		if result.Title == "" {
+			result.Title = "Facebook"
+		}
+
+		// ID dipakai untuk nama file dan cache audio.
+		fbID := extractFacebookID(facebookURL)
+		if fbID == "" {
+			fbID = facebookURL
+		}
+		result.ID = strconv.FormatUint(uint64(crc32.ChecksumIEEE([]byte(fbID))), 10)
+
+		if result.VidioURL == "" {
+			lastErr = fmt.Errorf("URL video kosong")
+			continue
+		}
+		return result, nil
 	}
 
-	// Decode obfuscated HTML
-	decoded := decodeObfuscated(string(resBytes))
-	if decoded == "" {
-		return nil, fmt.Errorf("gagal mendekode obfuscation (mungkin link tidak valid atau diblokir)")
-	}
-
-	// Parse data
-	data := parseFacebookVideoData(decoded, facebookURL)
-
-	// Validasi
-	if data.VidioURL == "" && data.CoverURL == "" {
-		return nil, fmt.Errorf("tidak ada video atau thumbnail yang ditemukan")
-	}
-
-	return data, nil
+	return nil, fmt.Errorf("Snapsave gagal: %w", lastErr)
 }

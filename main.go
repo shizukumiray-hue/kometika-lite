@@ -672,6 +672,12 @@ func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.Message
 	// Hasilnya sudah dinormalisasi, unik, dan dibatasi MaxURLsPerMessage.
 	supportedURLs := config.ExtractSupportedURLs(text, msg.Entities)
 
+	// Simpan URL grup terakhir per pesan: update reply hanya membawa ID pesan,
+	// jadi isi pesan yang dibalas harus diingat sendiri (lihat reply_url.go).
+	if !isPrivate && len(supportedURLs) > 0 {
+		cache.SetReplyURL(peerIDToInt64(msg.PeerID), msg.ID, supportedURLs[0])
+	}
+
 	if !isCommand && isPrivate {
 		// Di chat privat semua URL platform yang terdeteksi diproses.
 		for _, u := range supportedURLs {
@@ -695,10 +701,44 @@ func handleMessage(ctx context.Context, tgClient *tg.Client, msgClass tg.Message
 		// Di grup, bot yang di-mention memproses URL platform pertama.
 		if len(supportedURLs) > 0 {
 			handleAutoDownload(ctx, supportedURLs[0], tgClient, msg, entities)
+			return nil
+		}
+		// Tidak ada URL di pesan trigger: coba URL dari pesan yang di-reply.
+		if url, ok := repliedSupportedURL(msg); ok {
+			logger.Info("URL ditemukan dari pesan reply", zap.String("url", url))
+			handleAutoDownload(ctx, url, tgClient, msg, entities)
 		}
 		return nil
 	}
 	return nil
+}
+
+// peerIDToInt64 mengubah peer Telegram menjadi ID numerik untuk key cache.
+func peerIDToInt64(peer tg.PeerClass) int64 {
+	switch p := peer.(type) {
+	case *tg.PeerUser:
+		return p.UserID
+	case *tg.PeerChat:
+		return p.ChatID
+	case *tg.PeerChannel:
+		return p.ChannelID
+	}
+	return 0
+}
+
+// repliedSupportedURL mengambil URL dari pesan yang di-reply lewat cache
+// pesan grup terakhir. Mengembalikan false bila pesan itu bukan pesan URL
+// yang pernah diterima bot (mis. teks biasa atau sudah kedaluwarsa).
+func repliedSupportedURL(msg *tg.Message) (string, bool) {
+	reply, ok := msg.ReplyTo.(*tg.MessageReplyHeader)
+	if !ok || reply.ReplyToMsgID == 0 {
+		return "", false
+	}
+	chatID := peerIDToInt64(msg.PeerID)
+	if chatID == 0 {
+		return "", false
+	}
+	return cache.GetReplyURL(chatID, reply.ReplyToMsgID)
 }
 
 func handleCallbackQuery(ctx context.Context, tgClient *tg.Client, query *tg.UpdateBotCallbackQuery, logger *zap.Logger) error {

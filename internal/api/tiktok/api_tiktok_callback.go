@@ -24,8 +24,7 @@ func FetchTikTokDataWithFallback(ctx context.Context, logger *zap.Logger, tiktok
 		{"MusicallDown", FetchMusicallDown},
 		{"Ssstik", ScrapeTikTokUniversal},
 		{"TikWM", FetchTikWM},
-		{"Puruboy", FetchPuruboyTikTok},
-		{"NexRay", FetchNexRay},
+		{"TikTokDowns", FetchTikTokDowns},
 	}
 
 	var lastErr error

@@ -120,7 +120,13 @@ func HandleGuestModeCommand(ctx context.Context, client *tg.Client, msg *tg.Mess
 // dengan atau tanpa reply ke pesan yang berisi URL.
 func HandleBotGuestChatQuery(ctx context.Context, client *tg.Client, upd *tg.UpdateBotGuestChatQuery, logger *zap.Logger) error {
 	msg, ok := upd.Message.(*tg.Message)
-	if !ok || msg.Message == "" {
+	if !ok {
+		return nil
+	}
+
+	// Trigger boleh tanpa teks asalkan ada reference message (pesan yang
+	// di-reply) yang bisa dibaca, mis. user reply URL dengan sticker.
+	if msg.Message == "" && len(upd.ReferenceMessages) == 0 {
 		return nil
 	}
 

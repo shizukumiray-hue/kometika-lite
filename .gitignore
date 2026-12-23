@@ -26,3 +26,11 @@ tmp/
 
 # Pi agent session data
 .pi/
+
+# Catatan & laporan lokal (jangan di-push ke GitHub)
+AGENTS-KHUSUS-Kometika-Lite.md
+API_TEST_REPORT.md
+
+# Binary hasil build lokal
+/apitest
+/urlprobe
