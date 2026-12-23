@@ -279,10 +279,7 @@ func decodeSlidesPayload(doc *goquery.Document) *mdSlides {
 	clean := html.UnescapeString(raw)
 	candidates := []string{clean}
 
-	b64 := strings.NewReplacer("-", "+", "_", "/").Replace(clean)
-	if rem := len(b64) % 4; rem != 0 {
-		b64 += strings.Repeat("=", 4-rem)
-	}
+	// decodeBase64Loose sudah menormalkan base64url dan padding sendiri.
 	if decoded, err := decodeBase64Loose(clean); err == nil {
 		candidates = append(candidates, string(decoded))
 	}

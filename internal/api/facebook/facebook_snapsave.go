@@ -180,5 +180,5 @@ func FetchFacebookSnapsave(facebookURL string) (*FacebookUniversalVideoData, err
 		return result, nil
 	}
 
-	return nil, fmt.Errorf("Snapsave gagal: %w", lastErr)
+	return nil, fmt.Errorf("snapsave gagal: %w", lastErr)
 }

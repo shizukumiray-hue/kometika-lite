@@ -277,9 +277,9 @@ func oneLine(s string) string {
 
 func printTable(results []result) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "PLATFORM\tPROVIDER\tSTATUS\tLATENCY\tMEDIA\tDETAIL")
+	_, _ = fmt.Fprintln(w, "PLATFORM\tPROVIDER\tSTATUS\tLATENCY\tMEDIA\tDETAIL")
 	for _, r := range results {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\n",
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\n",
 			r.Platform, r.Provider, r.Status,
 			(time.Duration(r.LatencyMS) * time.Millisecond).Round(time.Millisecond),
 			r.Media, r.Detail)
@@ -316,10 +316,10 @@ func printSummary(results []result) {
 
 	fmt.Println("\nRingkasan:")
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "  PLATFORM\tPASS\tFAIL\tTIMEOUT\tSKIP")
+	_, _ = fmt.Fprintln(w, "  PLATFORM\tPASS\tFAIL\tTIMEOUT\tSKIP")
 	for _, p := range platforms {
 		c := perPlatform[p]
-		fmt.Fprintf(w, "  %s\t%d\t%d\t%d\t%d\n", platformLabel[p], c.pass, c.fail, c.timeout, c.skip)
+		_, _ = fmt.Fprintf(w, "  %s\t%d\t%d\t%d\t%d\n", platformLabel[p], c.pass, c.fail, c.timeout, c.skip)
 	}
 	_ = w.Flush()
 }
